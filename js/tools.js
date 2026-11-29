@@ -46,6 +46,8 @@ const Tools = {
 
   set(name) {
     if (!this.defs[name]) return;
+    if (name === "transform" && !Transform.active) { Transform.begin(); return; }
+    if (this.current === "transform" && name !== "transform") Transform.finish(true);
     if (this.current === "crop" && name !== "crop") this.cropRect = null;
     this.current = name;
     this.state = {};
@@ -73,7 +75,7 @@ const Tools = {
       move: "move", hand: "grab", text: "text",
       brush: "none", eraser: "none", clone: "none",
       smudge: "none", blur: "none", dodge: "none", sponge: "none", colorReplace: "none",
-      zoom: "zoom-in",
+      zoom: "zoom-in", transform: "default",
       eyedropper: "crosshair", fill: "crosshair",
       select: "crosshair", crop: "crosshair", shape: "crosshair",
     };
@@ -621,6 +623,8 @@ const Tools = {
       ctx.moveTo(p.x, p.y - 6); ctx.lineTo(p.x, p.y + 6);
       ctx.stroke();
     }
+
+    Transform.drawOverlay(ctx);
 
     // brush size cursor
     if (this.brushLike.includes(this.current) && Editor.pointer.over) {

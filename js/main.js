@@ -48,6 +48,8 @@
       Tools.move(p, e);
     } else if (Tools.brushLike.includes(Tools.current)) {
       Editor.render(); // keep brush cursor circle tracking
+    } else if (Tools.defs[Tools.current].hover && !spaceHeld) {
+      Tools.defs[Tools.current].hover(p);
     }
   });
 
@@ -151,6 +153,7 @@
       const zoomIn = () => Editor.setZoom(Editor.view.zoom * 1.25);
       const handled = {
         "z": () => e.shiftKey ? History.redo() : History.undo(),
+        "r": () => Transform.active ? Transform.apply() : Transform.begin(),
         "y": () => History.redo(),
         "e": () => e.shiftKey ? UI.openExportDialog() : UI.show("dlg-new"),
         "n": () => UI.show("dlg-new"),
@@ -179,7 +182,11 @@
         "2": () => Editor.fillView(),
         "3": () => Editor.setZoom(3),
       }[key];
-      if (handled) { e.preventDefault(); handled(); }
+      if (handled) {
+        e.preventDefault();
+        if (!"zyr".includes(key)) Transform.apply(); // save, export etc. see the result
+        handled();
+      }
       return;
     }
 
@@ -208,11 +215,13 @@
         break;
       case "Escape":
         if (document.querySelector(".context-menu")) UI.closeContextMenu();
+        else if (Transform.active) Transform.cancel();
         else if (Tools.current === "crop" && Tools.cropRect) Tools.cancelCrop();
         else Editor.deselect();
         break;
       case "Enter":
-        if (Tools.current === "crop" && Tools.cropRect) Tools.applyCrop();
+        if (Transform.active) Transform.apply();
+        else if (Tools.current === "crop" && Tools.cropRect) Tools.applyCrop();
         break;
       case "[":
         Tools.opts.size = Math.max(1, Tools.opts.size - Math.max(1, Math.round(Tools.opts.size * 0.15)));
@@ -236,6 +245,13 @@
         Editor.setZoom(1);
         break;
       case "ArrowLeft": case "ArrowRight": case "ArrowUp": case "ArrowDown": {
+        if (Transform.active) {
+          const step = e.shiftKey ? 10 : 1;
+          Transform.nudge(e.key === "ArrowLeft" ? -step : e.key === "ArrowRight" ? step : 0,
+                          e.key === "ArrowUp" ? -step : e.key === "ArrowDown" ? step : 0);
+          e.preventDefault();
+          break;
+        }
         if (Tools.current !== "move") break;
         const layer = Editor.activeLayer();
         if (!layer) break;

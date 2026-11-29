@@ -63,6 +63,7 @@ window.onerror = function (msg, src, line, col) {
 <script src="js/editor.js"></script>
 <script src="js/storage.js"></script>
 <script src="js/tools.js"></script>
+<script src="js/transform.js"></script>
 <script src="js/ui.js"></script>
 <script src="js/main.js"></script>
 <script>
@@ -256,6 +257,80 @@ window.onerror = function (msg, src, line, col) {
     const on = document.body.classList.contains("preview");
     window.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab" }));
     return on && !document.body.classList.contains("preview");
+  });
+
+  // Fresh document for the transform checks: a 100x50 red block at (100, 100).
+  const setupBlock = () => {
+    Editor.newDocument(600, 400, "transparent");
+    const l = Editor.activeLayer();
+    l.ctx.fillStyle = "#ff0000"; l.ctx.fillRect(100, 100, 100, 50);
+    return l;
+  };
+  const alphaAt = (x, y) => Editor.flattenToCanvas().getContext("2d").getImageData(x, y, 1, 1).data[3];
+  const key = (k, opts) => window.dispatchEvent(new KeyboardEvent("keydown", Object.assign({ key: k }, opts)));
+  check("transform wraps layer content", () => {
+    setupBlock();
+    Transform.begin();
+    const t = Transform.active;
+    if (!t || Tools.current !== "transform") return false;
+    return t.w === 100 && t.h === 50 && t.cx === 150 && t.cy === 125;
+  });
+  check("transform preview shows content while lifted", () => alphaAt(150, 125) === 255);
+  check("transform corner scale keeps the opposite corner", () => {
+    // drag the bottom-right handle from (200,150) to (300,200); top-left stays at (100,100)
+    Tools.down({ x: 200, y: 150 }, {});
+    Tools.move({ x: 300, y: 200 }, {});
+    Tools.up({ x: 300, y: 200 }, {});
+    const t = Transform.active;
+    if (!(Math.abs(t.sx - 2) < 1e-6 && Math.abs(t.sy - 2) < 1e-6)) throw new Error("s=" + t.sx + "," + t.sy);
+    return Math.abs(t.cx - 200) < 1e-6 && Math.abs(t.cy - 150) < 1e-6;
+  });
+  check("transform apply bakes pixels", () => {
+    Transform.apply();
+    return !Transform.active && Tools.current !== "transform" &&
+      alphaAt(290, 190) === 255 && alphaAt(95, 95) === 0 && alphaAt(305, 205) === 0;
+  });
+  check("transform is one undo step", () => {
+    History.undo();
+    return alphaAt(290, 190) === 0 && alphaAt(150, 125) === 255;
+  });
+  check("transform rotate 90 then Esc restores", () => {
+    Transform.begin();
+    Transform.rotateBy(Math.PI / 2);
+    // rotated block spans x 125-175, y 75-175
+    if (alphaAt(150, 80) !== 255) throw new Error("rotation not previewed");
+    const undoLen = History.undoStack.length;
+    key("Escape");
+    return !Transform.active && alphaAt(190, 125) === 255 && alphaAt(150, 80) === 0 &&
+      History.undoStack.length === undoLen - 1;
+  });
+  check("transform drag inside moves, Enter applies", () => {
+    Transform.begin();
+    Tools.down({ x: 150, y: 125 }, {});
+    Tools.move({ x: 250, y: 225 }, {});
+    Tools.up({ x: 250, y: 225 }, {});
+    key("Enter");
+    return !Transform.active && alphaAt(250, 225) === 255 && alphaAt(150, 125) === 0;
+  });
+  check("transform lifts only the selection (Ctrl+R)", () => {
+    setupBlock();
+    Editor.selection = { x: 100, y: 100, w: 50, h: 50 }; // left half
+    key("r", { ctrlKey: true });
+    Transform.nudge(0, 100);
+    Transform.apply();
+    return alphaAt(125, 225) === 255 && alphaAt(125, 125) === 0 && alphaAt(175, 125) === 255;
+  });
+  check("switching tool applies a pending transform", () => {
+    Transform.begin();
+    Transform.nudge(10, 0);
+    key("b");
+    return !Transform.active && Tools.current === "brush";
+  });
+  check("another edit bakes the transform first", () => {
+    Transform.begin();
+    Transform.nudge(5, 0);
+    Editor.addLayer();
+    return !Transform.active && Editor.doc.layers.length === 2;
   });
   check("context menu builds", () => {
     UI.openContextMenu(100, 100);

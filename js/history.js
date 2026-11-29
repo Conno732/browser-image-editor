@@ -55,19 +55,21 @@ const History = {
   // Call BEFORE mutating the document.
   record(label) {
     if (!Editor.doc) return;
+    Transform.apply(); // any other edit bakes a pending transform first
     this.undoStack.push(this.snapshot());
     if (this.undoStack.length > this.max) this.undoStack.shift();
     this.redoStack.length = 0;
   },
 
   undo() {
+    if (Transform.active) { Transform.cancel(); return; }
     if (!this.undoStack.length || !Editor.doc) return;
     this.redoStack.push(this.snapshot());
     this.restore(this.undoStack.pop());
   },
 
   redo() {
-    if (!this.redoStack.length || !Editor.doc) return;
+    if (Transform.active || !this.redoStack.length || !Editor.doc) return;
     this.undoStack.push(this.snapshot());
     this.restore(this.redoStack.pop());
   },

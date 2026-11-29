@@ -226,6 +226,7 @@ const Editor = {
 
   setActive(i) {
     if (!this.doc || i < 0 || i >= this.doc.layers.length) return;
+    if (i !== this.doc.active) Transform.apply();
     this.doc.active = i;
     UI.refreshLayers();
   },
@@ -239,6 +240,7 @@ const Editor = {
       ctx.globalAlpha = l.opacity;
       ctx.globalCompositeOperation = l.blend;
       ctx.drawImage(l.canvas, l.x, l.y);
+      if (Transform.active && Transform.active.layer === l) Transform.drawContent(ctx);
     }
     return c;
   },
@@ -490,6 +492,7 @@ const Editor = {
       ctx.globalAlpha = layer.opacity;
       ctx.globalCompositeOperation = layer.blend;
       ctx.drawImage(layer.canvas, layer.x, layer.y);
+      if (Transform.active && Transform.active.layer === layer) Transform.drawContent(ctx);
     }
     ctx.restore();
 

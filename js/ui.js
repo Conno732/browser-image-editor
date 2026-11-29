@@ -67,6 +67,8 @@ const UI = {
         { label: "Copy", shortcut: "Ctrl+C", action: () => Editor.copySelection(false) },
         { label: "Paste", shortcut: "Ctrl+V", action: () => UI.pasteFromClipboard() },
         { sep: true },
+        { label: "Free Transform", shortcut: "Ctrl+R", action: () => Transform.begin() },
+        { sep: true },
         { label: "Select All", shortcut: "Ctrl+A", action: () => Editor.selectAll() },
         { label: "Deselect", shortcut: "Ctrl+D", action: () => Editor.deselect() },
         { label: "Clear Selection", shortcut: "Del", action: () => Editor.deleteSelectionContents() },
@@ -165,7 +167,7 @@ const UI = {
         el.className = "menu-item";
         el.innerHTML = `<span>${item.label}</span>` +
           (item.shortcut ? `<span class="shortcut">${item.shortcut}</span>` : "");
-        el.addEventListener("click", () => { UI.closeMenus(); item.action(); });
+        el.addEventListener("click", () => { UI.closeMenus(); Transform.apply(); item.action(); });
         drop.appendChild(el);
       }
       btn.addEventListener("click", (e) => {
@@ -256,6 +258,7 @@ const UI = {
     add("Duplicate Layer", () => Editor.duplicateLayer());
     add("Delete Layer", () => Editor.deleteLayer());
     add("Merge Down", () => Editor.mergeDown());
+    add("Free Transform", () => Transform.begin());
     sep();
     add("Undo", () => History.undo());
     add("Redo", () => History.redo());
@@ -398,6 +401,17 @@ const UI = {
       tip.innerHTML = `<input type="checkbox"${Tools.opts.hardTip ? " checked" : ""}> Hard tip`;
       tip.querySelector("input").addEventListener("change", e => { Tools.opts.hardTip = e.target.checked; });
       bar.appendChild(tip);
+    } else if (t === "transform") {
+      addButton("Apply", () => Transform.apply(), true);
+      addButton("Cancel", () => Transform.cancel());
+      addButton("Flip H", () => Transform.flip("h"));
+      addButton("Flip V", () => Transform.flip("v"));
+      addButton("Rotate 90°", () => Transform.rotateBy(Math.PI / 2));
+      const lock = document.createElement("label");
+      lock.innerHTML = `<input type="checkbox"${Transform.lockAspect ? " checked" : ""}> Lock aspect`;
+      lock.querySelector("input").addEventListener("change", e => { Transform.lockAspect = e.target.checked; });
+      bar.appendChild(lock);
+      addHint(Transform.readout() + " — Shift toggles aspect lock / snaps rotation");
     } else if (t === "zoom") {
       addButton("Fit", () => Editor.fitView());
       addButton("Fill", () => Editor.fillView());
