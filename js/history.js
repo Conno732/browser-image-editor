@@ -1,45 +1,77 @@
 "use strict";
 
-// Snapshot-based undo/redo. Each snapshot clones every layer bitmap;
-// capped so memory stays bounded.
+// Snapshot-based undo/redo with a History panel.
+//
+// Snapshots share layer copies: each layer's drawing context is wrapped so
+// every edit bumps a revision counter, and a snapshot only copies the layers
+// that changed since the last one. That keeps deep history cheap. When the
+// copies held in memory pass a budget, the oldest steps are written to disk
+// (IndexedDB) instead of being dropped, and undo loads them back.
 const History = {
-  undoStack: [],
-  redoStack: [],
-  max: 20,
+  undoStack: [],   // states before each action, oldest first; { label, ... } or spilled stubs
+  redoStack: [],   // states undone, most recent last
+  maxSteps: 1000,
+  memoryBudget: 600 * 1024 * 1024, // bytes of layer copies kept in memory
+  diskSteps: 0,    // spilled steps still on disk
+  dropped: 0,      // steps beyond maxSteps that were discarded
+  session: Math.random().toString(36).slice(2),
+  seq: 0,
+  _cache: new Map(), // layer id -> { canvas, rev, copy } for sharing
+  _queue: Promise.resolve(),
+  _pending: 0,
 
-  snapshot() {
+  // ---- revisions ------------------------------------------------------------------
+
+  DRAW_METHODS: ["clearRect", "fillRect", "strokeRect", "fillText", "strokeText",
+    "fill", "stroke", "drawImage", "putImageData"],
+
+  // Wrap a layer context once so any drawing bumps ctx.__rev.
+  track(ctx) {
+    if (ctx.__rev !== undefined) return;
+    ctx.__rev = 0;
+    for (const name of this.DRAW_METHODS) {
+      const orig = ctx[name];
+      ctx[name] = function () { this.__rev++; return orig.apply(this, arguments); };
+    }
+  },
+
+  // A copy of the layer's pixels, reused if the layer hasn't changed.
+  _copyOf(l) {
+    this.track(l.ctx);
+    const c = this._cache.get(l.id);
+    if (c && c.canvas === l.canvas && c.rev === l.ctx.__rev) return c.copy;
+    const copy = Utils.cloneCanvas(l.canvas);
+    this._cache.set(l.id, { canvas: l.canvas, rev: l.ctx.__rev, copy });
+    return copy;
+  },
+
+  snapshot(label) {
     const doc = Editor.doc;
     return {
+      label,
       width: doc.width,
       height: doc.height,
       active: doc.active,
       selection: Editor.selection ? { ...Editor.selection } : null,
       layers: doc.layers.map(l => ({
-        id: l.id,
-        name: l.name,
-        x: l.x,
-        y: l.y,
-        visible: l.visible,
-        opacity: l.opacity,
-        blend: l.blend,
-        canvas: Utils.cloneCanvas(l.canvas),
+        id: l.id, name: l.name, x: l.x, y: l.y,
+        visible: l.visible, opacity: l.opacity, blend: l.blend,
+        canvas: this._copyOf(l),
       })),
     };
   },
 
   restore(snap) {
     const layers = snap.layers.map(meta => {
-      const canvas = Utils.cloneCanvas(meta.canvas); // clone so the stored snapshot stays pristine
+      const canvas = Utils.cloneCanvas(meta.canvas); // the stored copy stays untouched
+      const ctx = canvas.getContext("2d", { willReadFrequently: true });
+      this.track(ctx);
+      // the restored layer matches the stored copy, so it can be shared again
+      this._cache.set(meta.id, { canvas, rev: ctx.__rev, copy: meta.canvas });
       return {
-        id: meta.id,
-        name: meta.name,
-        x: meta.x,
-        y: meta.y,
-        visible: meta.visible,
-        opacity: meta.opacity,
-        blend: meta.blend,
-        canvas,
-        ctx: canvas.getContext("2d", { willReadFrequently: true }),
+        id: meta.id, name: meta.name, x: meta.x, y: meta.y,
+        visible: meta.visible, opacity: meta.opacity, blend: meta.blend,
+        canvas, ctx,
       };
     });
     Editor.doc = {
@@ -52,6 +84,8 @@ const History = {
     UI.refreshAll();
   },
 
+  // ---- actions -------------------------------------------------------------------
+
   // Call BEFORE mutating the document.
   record(label) {
     if (!Editor.doc) return;
@@ -59,30 +93,163 @@ const History = {
     Editor.doc.pristine = false;
     Editor.dirty = true;
     Autosave.schedule();
-    this.undoStack.push(this.snapshot());
-    if (this.undoStack.length > this.max) this.undoStack.shift();
+    this.undoStack.push(this.snapshot(label || "Edit"));
     this.redoStack.length = 0;
+    this._trim();
+    UI.renderHistory();
   },
 
+  // Undo/redo run in order. Steps held in memory apply immediately; steps on
+  // disk are loaded first. Both return a promise that settles when done.
   undo() {
-    if (Transform.active) { Transform.cancel(); return; }
-    if (!this.undoStack.length || !Editor.doc) return;
-    this.redoStack.push(this.snapshot());
-    this.restore(this.undoStack.pop());
-    Editor.dirty = true;
-    Autosave.schedule();
+    if (Transform.active) { Transform.cancel(); return Promise.resolve(); }
+    return this._run(() => this._step(this.undoStack, this.redoStack));
   },
 
   redo() {
-    if (Transform.active || !this.redoStack.length || !Editor.doc) return;
-    this.undoStack.push(this.snapshot());
-    this.restore(this.redoStack.pop());
-    Editor.dirty = true;
-    Autosave.schedule();
+    if (Transform.active) return Promise.resolve();
+    return this._run(() => this._step(this.redoStack, this.undoStack));
+  },
+
+  _run(fn) {
+    if (this._pending) return this._track(this._queue.then(fn));
+    const r = fn();
+    return r instanceof Promise ? this._track(r) : Promise.resolve();
+  },
+
+  _track(p) {
+    this._pending++;
+    this._queue = p.catch(err => UI.setHint("History: " + err.message)).finally(() => { this._pending--; });
+    return this._queue;
+  },
+
+  _step(from, to) {
+    if (!from.length || !Editor.doc) return;
+    const target = from[from.length - 1];
+    const apply = (snap) => {
+      from.pop();
+      to.push(this.snapshot(target.label));
+      this.restore(snap);
+      Editor.dirty = true;
+      Autosave.schedule();
+      UI.renderHistory();
+    };
+    if (!target.spilled) return apply(target);
+    return this._load(target).then(apply);
+  },
+
+  // Jump to the state shown at row `index` of the History panel
+  // (0 = the oldest kept state).
+  // Steps in memory apply right away; ones on disk queue up in order.
+  goTo(index) {
+    const current = this.undoStack.length;
+    let done = Promise.resolve();
+    for (let i = current; i > index; i--) done = this.undo();
+    for (let i = current; i < index; i++) done = this.redo();
+    return done;
   },
 
   clear() {
     this.undoStack.length = 0;
     this.redoStack.length = 0;
+    this._cache.clear();
+    if (this.diskSteps) this._dropDisk(this.session);
+    this.session = Math.random().toString(36).slice(2);
+    this.diskSteps = 0;
+    this.dropped = 0;
+    if (typeof UI !== "undefined" && UI.renderHistory) UI.renderHistory();
+  },
+
+  // ---- memory budget and disk ----------------------------------------------------
+
+  // Bytes of distinct layer copies held by in-memory steps.
+  memoryUsed() {
+    const seen = new Set();
+    let bytes = 0;
+    for (const s of this.undoStack.concat(this.redoStack)) {
+      if (s.spilled) continue;
+      for (const l of s.layers) {
+        if (seen.has(l.canvas)) continue;
+        seen.add(l.canvas);
+        bytes += l.canvas.width * l.canvas.height * 4;
+      }
+    }
+    return bytes;
+  },
+
+  _trim() {
+    while (this.undoStack.length > this.maxSteps) {
+      const old = this.undoStack.shift();
+      this.dropped++;
+      if (old.spilled) { this.diskSteps--; this._deleteDisk(old.spilled); }
+    }
+    let used = this.memoryUsed();
+    // keep the most recent steps in memory; spill the oldest first
+    for (let i = 0; i < this.undoStack.length - 2 && used > this.memoryBudget; i++) {
+      if (this.undoStack[i].spilled) continue;
+      this.undoStack[i] = this._spill(this.undoStack[i]);
+      used = this.memoryUsed();
+    }
+  },
+
+  // Replace a step with a stub and write its layers to disk in the background.
+  _spill(snap) {
+    const key = `${this.session}:${this.seq++}`;
+    const session = this.session;
+    const stub = {
+      spilled: key, label: snap.label,
+      width: snap.width, height: snap.height, active: snap.active, selection: snap.selection,
+      layers: snap.layers.map(({ canvas, ...meta }) => meta),
+      written: null,
+    };
+    this.diskSteps++;
+    stub.written = (async () => {
+      const blobs = await Promise.all(snap.layers.map(l => new Promise((res, rej) =>
+        l.canvas.toBlob(b => b ? res(b) : rej(new Error("could not encode a step")), "image/png"))));
+      await Storage.open();
+      const tx = Storage._db.transaction(Storage.HISTORY, "readwrite");
+      tx.objectStore(Storage.HISTORY).put({ key, session, blobs });
+      await Storage._done(tx);
+    })();
+    stub.written.catch(() => {});
+    return stub;
+  },
+
+  async _load(stub) {
+    await stub.written;
+    await Storage.open();
+    const rec = await Storage._req(Storage._db.transaction(Storage.HISTORY, "readonly")
+      .objectStore(Storage.HISTORY).get(stub.spilled));
+    if (!rec) throw new Error("that step is no longer on disk");
+    const layers = [];
+    for (let i = 0; i < stub.layers.length; i++) {
+      const bmp = await createImageBitmap(rec.blobs[i]);
+      const canvas = Utils.createCanvas(bmp.width, bmp.height);
+      canvas.getContext("2d").drawImage(bmp, 0, 0);
+      layers.push({ ...stub.layers[i], canvas });
+    }
+    this.diskSteps--;
+    this._deleteDisk(stub.spilled);
+    const { spilled, written, ...rest } = stub;
+    return { ...rest, layers };
+  },
+
+  _deleteDisk(key) {
+    Storage.open().then(() => {
+      Storage._db.transaction(Storage.HISTORY, "readwrite").objectStore(Storage.HISTORY).delete(key);
+    }).catch(() => {});
+  },
+
+  // Remove every stored step of a session (or, without one, all of them).
+  _dropDisk(session) {
+    Storage.open().then(() => {
+      const store = Storage._db.transaction(Storage.HISTORY, "readwrite").objectStore(Storage.HISTORY);
+      store.openCursor().onsuccess = (e) => {
+        const cur = e.target.result;
+        if (!cur) return;
+        if (!session || cur.value.session === session) cur.delete();
+        cur.continue();
+      };
+    }).catch(() => {});
   },
 };

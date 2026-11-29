@@ -416,6 +416,10 @@
 
   UI.setHint("Drop an image anywhere, paste from clipboard, or just start painting.");
 
+  // Undo steps on disk belong to earlier page loads; clear them out.
+  History._dropDisk();
+  UI.renderHistory();
+
   // Like a start screen: show the gallery when there is saved work.
   if (!window.__noGallery) {
     Storage.names().then(names => { if (names.size) UI.openGallery(); }).catch(() => {});

@@ -57,6 +57,8 @@ window.onerror = function (msg, src, line, col) {
   <button id="gallery-import"></button><div id="projects-list"></div><span class="gallery-status"></span>
   <button class="dlg-cancel"></button></dialog>
 <input type="file" id="import-input" hidden>
+<div id="history-info"></div><div id="history-list"></div>
+<dialog id="dlg-versions"><h3 id="versions-title"></h3><div id="versions-list"></div><button class="dlg-cancel"></button></dialog>
 <div id="drop-overlay"><span></span></div>
 <dialog id="dlg-filter"><h3 id="filter-title"></h3><div id="filter-params"></div>
   <button id="filter-cancel"></button><button id="filter-ok"></button></dialog>
@@ -570,6 +572,32 @@ window.onerror = function (msg, src, line, col) {
     return seen.size >= 4;
   });
 
+  check("history panel lists actions and jumps when clicked", () => {
+    Editor.newDocument(100, 100, "#ffffff");
+    Editor.addLayer();
+    Editor.activeLayer().ctx.fillRect(0, 0, 10, 10); History.record("Paint"); Editor.activeLayer().ctx.fillRect(20, 0, 10, 10);
+    Editor.duplicateLayer();
+    const rows = [...document.querySelectorAll("#history-list .history-row")].map(r => r.textContent);
+    if (rows.join("|") !== "Start|New layer|Paint|Duplicate layer") throw new Error(rows.join("|"));
+    document.querySelectorAll("#history-list .history-row")[1].click(); // back to after "New layer"
+    const after = Editor.doc.layers.length;
+    const dimmed = document.querySelectorAll("#history-list .history-row.undone").length;
+    document.querySelectorAll("#history-list .history-row")[3].click(); // forward again
+    return after === 2 && dimmed === 2 && Editor.doc.layers.length === 3;
+  });
+  check("history shares copies of layers that didn't change", () => {
+    Editor.newDocument(400, 400, "#ffffff");
+    for (let i = 0; i < 4; i++) Editor.addLayer();
+    History.clear();
+    const l = Editor.activeLayer();
+    for (let i = 0; i < 10; i++) { History.record("Paint"); l.ctx.fillRect(i * 10, 0, 5, 5); }
+    const perLayer = 400 * 400 * 4;
+    // 5 layers: one shared copy each for the 4 untouched, ~10 for the painted one
+    const used = History.memoryUsed();
+    if (used > perLayer * 16) throw new Error("memory " + used / perLayer + " layers");
+    return used >= perLayer * 14;
+  });
+
   // Fresh document for the transform checks: a 100x50 red block at (100, 100).
   const setupBlock = () => {
     Editor.newDocument(600, 400, "transparent");
@@ -916,6 +944,52 @@ window.onerror = function (msg, src, line, col) {
       const file = new File([pxzBytes], "single.pxz");
       await window.openFiles([file]);
       return Editor.projectName === "Imported doc (3)" && Editor.doc.layers.length === 3;
+    });
+    await acheck("old steps move to disk and undo brings them back", async () => {
+      Editor.newDocument(200, 120, "#ffffff");
+      const l = Editor.activeLayer();
+      const sig = () => [...Editor.flattenToCanvas().getContext("2d").getImageData(0, 0, 200, 120).data].filter((v, i) => i % 4 === 0 && v < 128).length;
+      const states = [sig()];
+      const budget = History.memoryBudget;
+      History.memoryBudget = 200 * 120 * 4 * 3; // room for only a few copies
+      for (let i = 0; i < 8; i++) {
+        History.record("Stripe " + i);
+        l.ctx.fillStyle = "#000"; l.ctx.fillRect(i * 20, 0, 10, 120);
+        states.push(sig());
+      }
+      History.memoryBudget = budget;
+      const onDisk = History.diskSteps;
+      const diskRows = document.querySelectorAll("#history-list .history-row[title='Kept on disk']").length;
+      for (let i = 7; i >= 0; i--) {
+        await History.undo();
+        if (sig() !== states[i]) throw new Error(`after undo to step ${i}: ${sig()} vs ${states[i]}`);
+      }
+      for (let i = 0; i < 8; i++) await History.redo();
+      if (onDisk < 3 || diskRows !== onDisk) throw new Error(`onDisk ${onDisk} rows ${diskRows}`);
+      return sig() === states[8];
+    });
+    await acheck("Ctrl+S keeps versions that can be restored", async () => {
+      Autosave.enabled = true; Autosave.DELAY = 50;
+      Editor.newDocument(100, 100, "#ffffff");
+      Editor.addLayer();
+      UI.saveProject();
+      for (let i = 0; i < 100 && !(await Storage.versions(Editor.projectName || "x")).length; i++) await new Promise(r => setTimeout(r, 20));
+      const name = Editor.projectName;
+      Editor.addLayer(); Editor.addLayer();
+      UI.saveProject();
+      for (let i = 0; i < 100 && (await Storage.versions(name)).length < 2; i++) await new Promise(r => setTimeout(r, 20));
+      Autosave.enabled = false;
+      const versions = await Storage.versions(name);
+      if (versions.length !== 2 || versions[0].layerCount !== 4 || versions[1].layerCount !== 2) throw new Error(JSON.stringify(versions.map(v => v.layerCount)));
+      await Storage.restoreVersion(versions[1].id);
+      if (Editor.doc.layers.length !== 2) return false;
+      await History.undo();
+      if (Editor.doc.layers.length !== 4) return false;
+      await UI.openVersions();
+      const rows = document.querySelectorAll("#versions-list .version-row").length;
+      document.getElementById("dlg-versions").close();
+      await Storage.remove(name);
+      return rows === 2 && (await Storage.versions(name)).length === 0;
     });
     for (const n of await Storage.names()) await Storage.remove(n);
     write(" ;; DONE");

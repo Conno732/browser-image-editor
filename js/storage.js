@@ -4,17 +4,21 @@
 //   projects: full records, layer bitmaps as data URLs, keyed by name
 //   meta:     name, size, layer count, date and a small thumbnail per project,
 //             so the gallery can list everything without loading the layers
+//   versions: full records saved with Ctrl+S, so a project can go back to them
+//   history:  undo steps moved out of memory (cleared on every page load)
 const Storage = {
   DB_NAME: "pixel-editor",
   STORE: "projects",
   META: "meta",
+  VERSIONS: "versions",
+  HISTORY: "history",
   THUMB: 320,
   _db: null,
 
   open() {
     if (this._db) return Promise.resolve(this._db);
     return new Promise((resolve, reject) => {
-      const req = indexedDB.open(this.DB_NAME, 2);
+      const req = indexedDB.open(this.DB_NAME, 3);
       req.onupgradeneeded = (e) => {
         const db = req.result;
         if (!db.objectStoreNames.contains(this.STORE)) db.createObjectStore(this.STORE, { keyPath: "name" });
@@ -28,6 +32,11 @@ const Storage = {
             meta.put(this._metaOf(cur.value, null));
             cur.continue();
           };
+        }
+        if (e.oldVersion < 3) {
+          const v = db.createObjectStore(this.VERSIONS, { keyPath: "id", autoIncrement: true });
+          v.createIndex("project", "project");
+          db.createObjectStore(this.HISTORY, { keyPath: "key" });
         }
       };
       req.onsuccess = () => { this._db = req.result; resolve(this._db); };
@@ -190,9 +199,69 @@ const Storage = {
 
   async remove(name) {
     await this.open();
-    const tx = this._db.transaction([this.STORE, this.META], "readwrite");
+    const tx = this._db.transaction([this.STORE, this.META, this.VERSIONS], "readwrite");
     tx.objectStore(this.STORE).delete(name);
     tx.objectStore(this.META).delete(name);
+    const versions = tx.objectStore(this.VERSIONS).index("project");
+    versions.openCursor(IDBKeyRange.only(name)).onsuccess = (e) => {
+      const cur = e.target.result;
+      if (cur) { cur.delete(); cur.continue(); }
+    };
+    return this._done(tx);
+  },
+
+  // ---- versions (Ctrl+S checkpoints) ----------------------------------------------
+
+  // Store the project as it is saved now as a version of it.
+  async saveVersion(name) {
+    await this.open();
+    const record = await this._get(name);
+    const meta = await this._req(this._db.transaction(this.META, "readonly").objectStore(this.META).get(name));
+    if (!record) return;
+    const tx = this._db.transaction(this.VERSIONS, "readwrite");
+    tx.objectStore(this.VERSIONS).add({ project: name, created: Date.now(), thumb: meta ? meta.thumb : null, record });
+    return this._done(tx);
+  },
+
+  // Versions of a project, newest first (without their layer data).
+  async versions(name) {
+    await this.open();
+    const rows = [];
+    await new Promise((resolve, reject) => {
+      const req = this._db.transaction(this.VERSIONS, "readonly").objectStore(this.VERSIONS)
+        .index("project").openCursor(IDBKeyRange.only(name));
+      req.onsuccess = () => {
+        const cur = req.result;
+        if (!cur) return resolve();
+        const { id, created, thumb, record } = cur.value;
+        rows.push({ id, created, thumb, width: record.width, height: record.height, layerCount: record.layers.length });
+        cur.continue();
+      };
+      req.onerror = () => reject(req.error);
+    });
+    return rows.sort((a, b) => b.created - a.created);
+  },
+
+  // Put a version's layers into the open document, as one undoable step.
+  async restoreVersion(id) {
+    await this.open();
+    const v = await this._req(this._db.transaction(this.VERSIONS, "readonly").objectStore(this.VERSIONS).get(id));
+    if (!v) throw new Error("version not found");
+    const layers = await this._loadLayers(v.record);
+    History.record("Restore version");
+    Editor.doc.width = v.record.width;
+    Editor.doc.height = v.record.height;
+    Editor.doc.layers = layers;
+    Editor.doc.active = Math.min(v.record.active, layers.length - 1);
+    Editor.selection = null;
+    Editor.fitView();
+    UI.refreshAll();
+  },
+
+  async removeVersion(id) {
+    await this.open();
+    const tx = this._db.transaction(this.VERSIONS, "readwrite");
+    tx.objectStore(this.VERSIONS).delete(id);
     return this._done(tx);
   },
 };

@@ -404,3 +404,27 @@ dialog.gallery[open] { display: flex; flex-direction: column; }
   background: var(--bg-panel2); border: 1px solid var(--accent); box-shadow: 0 8px 24px rgba(0,0,0,.5);
 }
 .toast.error { border-color: #c05050; background: #3a2226; }
+
+/* ---------- History panel ---------- */
+.history-title { display: flex; justify-content: space-between; border-top: 1px solid var(--border); }
+#history-info { font-weight: 400; text-transform: none; letter-spacing: 0; color: var(--text-dim); }
+#history-list {
+  height: 170px; flex: none; overflow-y: auto; padding: 2px 4px 6px;
+  display: flex; flex-direction: column;
+}
+.history-row {
+  text-align: left; background: none; border: none; border-radius: 4px; cursor: pointer;
+  padding: 3px 8px; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: none;
+}
+.history-row:hover { background: var(--bg-hover); }
+.history-row.current { background: var(--accent-dim); }
+.history-row.undone { color: var(--text-dim); font-style: italic; }
+
+/* ---------- Versions ---------- */
+#versions-list { max-height: 60vh; overflow-y: auto; min-width: 420px; display: flex; flex-direction: column; gap: 6px; }
+.version-row { display: flex; align-items: center; gap: 10px; padding: 6px; border-radius: 6px; background: var(--bg-panel); }
+.version-thumb { width: 72px; height: 54px; object-fit: contain; border-radius: 4px; background: var(--bg); flex: none; }
+.version-text { flex: 1; }
+.vt-meta { color: var(--text-dim); font-size: 11px; }
+.version-row button { background: var(--bg-panel2); border: 1px solid var(--border); border-radius: 5px; padding: 4px 10px; cursor: pointer; }
+.version-row button.danger:hover { background: #7a3030; }

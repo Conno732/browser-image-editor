@@ -59,6 +59,8 @@
       <button id="lb-merge" title="Merge down">⤵</button>
       <button id="lb-del" title="Delete layer">🗑</button>
     </div>
+    <div class="panel-title history-title">History <span id="history-info"></span></div>
+    <div id="history-list"></div>
   </aside>
 </main>
 
@@ -211,6 +213,15 @@
   </div>
 </dialog>
 <input type="file" id="import-input" accept=".pxz,.zip" multiple hidden>
+
+<!-- Versions (Ctrl+S checkpoints) -->
+<dialog id="dlg-versions">
+  <h3 id="versions-title">Versions</h3>
+  <div class="dlg-body"><div id="versions-list"></div></div>
+  <menu>
+    <button type="button" class="dlg-cancel">Close</button>
+  </menu>
+</dialog>
 <div id="drop-overlay"><span>Drop to open</span></div>
 
 <!-- Parametric filter -->
@@ -242,6 +253,8 @@
       <tr><td>Ctrl+E / O / S / P</td><td>New / Open / Save / Print</td></tr>
       <tr><td>Ctrl+Shift+S / Ctrl+Shift+E</td><td>Save as / Export</td></tr>
       <tr><td>Ctrl+G</td><td>Gallery of saved projects</td></tr>
+      <tr><td>Ctrl+S</td><td>Save now and keep a version (File › Versions to restore)</td></tr>
+      <tr><td>History panel</td><td>Click a step to jump back to it; undone steps stay until a new edit</td></tr>
       <tr><td>Drag and drop</td><td>Images open or add as a layer; .pxz and Pixlr backup .zip files import into the gallery</td></tr>
       <tr><td>Ctrl+R</td><td>Free transform (Enter applies, Esc cancels, Shift snaps)</td></tr>
       <tr><td>Ctrl+4 / 5</td><td>Bring layer forward / send backward</td></tr>

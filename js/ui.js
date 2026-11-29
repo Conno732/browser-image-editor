@@ -55,6 +55,7 @@ const UI = {
         { label: "Save Project", shortcut: "Ctrl+S", action: () => UI.saveProject() },
         { label: "Save Project As…", shortcut: "Ctrl+Shift+S", action: () => UI.show("dlg-save") },
         { label: "Gallery…", shortcut: "Ctrl+G", action: () => UI.openGallery() },
+        { label: "Versions…", action: () => UI.openVersions() },
         { label: "Import Pixlr Files…", action: () => document.getElementById("import-input").click() },
         { sep: true },
         { label: "Export…", shortcut: "Ctrl+Shift+E", action: () => UI.openExportDialog() },
@@ -885,13 +886,90 @@ const UI = {
     this.show("dlg-export");
   },
 
-  // Ctrl+S: save now under the current name (autosave names new documents).
+  // Ctrl+S: save now under the current name (autosave names new documents),
+  // and keep this point as a version that can be restored later.
   saveProject() {
     if (!Editor.doc) return;
     Editor.dirty = true;
-    Autosave.flush().then(() => {
-      if (Autosave.state === "saved") UI.setHint(`Saved "${Editor.projectName}"`);
+    Autosave.flush().then(async () => {
+      if (Autosave.state !== "saved") return;
+      await Storage.saveVersion(Editor.projectName);
+      UI.toast(`Saved "${Editor.projectName}" — version kept (File › Versions)`);
+    }).catch(err => UI.toast("Save failed: " + err.message, "error"));
+  },
+
+  // ---- versions ------------------------------------------------------------------
+
+  async openVersions() {
+    const dlg = document.getElementById("dlg-versions");
+    const list = document.getElementById("versions-list");
+    if (!Editor.projectName) {
+      list.innerHTML = "<p class='note'>This document hasn't been saved yet. Press Ctrl+S to keep a version.</p>";
+      dlg.showModal();
+      return;
+    }
+    document.getElementById("versions-title").textContent = `Versions of "${Editor.projectName}"`;
+    list.innerHTML = "<p class='note'>Loading…</p>";
+    if (!dlg.open) dlg.showModal();
+    const rows = await Storage.versions(Editor.projectName);
+    list.innerHTML = rows.length ? "" : "<p class='note'>No versions yet. Each Ctrl+S keeps one.</p>";
+    for (const v of rows) {
+      const row = document.createElement("div");
+      row.className = "version-row";
+      const img = document.createElement(v.thumb ? "img" : "div");
+      img.className = "version-thumb";
+      if (v.thumb) img.src = v.thumb;
+      const text = document.createElement("div");
+      text.className = "version-text";
+      text.innerHTML = "<div class='vt-date'></div><div class='vt-meta'></div>";
+      text.querySelector(".vt-date").textContent = Utils.formatDate(v.created);
+      text.querySelector(".vt-meta").textContent = `${v.width}×${v.height} · ${v.layerCount} layer${v.layerCount === 1 ? "" : "s"}`;
+      const restore = document.createElement("button");
+      restore.textContent = "Restore";
+      restore.addEventListener("click", async () => {
+        await Storage.restoreVersion(v.id);
+        dlg.close();
+        UI.toast("Restored the version from " + Utils.formatDate(v.created) + " (Ctrl+Z undoes it)");
+      });
+      const del = document.createElement("button");
+      del.className = "danger";
+      del.textContent = "Delete";
+      del.addEventListener("click", async () => {
+        if (!confirm("Delete this version?")) return;
+        await Storage.removeVersion(v.id);
+        UI.openVersions();
+      });
+      row.append(img, text, restore, del);
+      list.appendChild(row);
+    }
+  },
+
+  // ---- History panel ---------------------------------------------------------------
+
+  // Rows: the oldest kept state, then one row per action. The current state is
+  // highlighted; undone actions stay listed (dimmed) until a new action.
+  renderHistory() {
+    const list = document.getElementById("history-list");
+    if (!list) return;
+    const undo = History.undoStack, redo = History.redoStack;
+    const rows = [{ label: History.dropped ? `Earlier (${History.dropped} older steps not kept)` : "Start" }];
+    for (const s of undo) rows.push({ label: s.label, disk: !!s.spilled });
+    const current = rows.length - 1;
+    for (let i = redo.length - 1; i >= 0; i--) rows.push({ label: redo[i].label, undone: true });
+    list.innerHTML = "";
+    rows.forEach((r, i) => {
+      const el = document.createElement("button");
+      el.type = "button";
+      el.className = "history-row" + (i === current ? " current" : "") + (r.undone ? " undone" : "");
+      el.textContent = r.label;
+      if (r.disk) el.title = "Kept on disk";
+      el.addEventListener("click", () => History.goTo(i));
+      list.appendChild(el);
     });
+    const cur = list.children[current];
+    if (cur) cur.scrollIntoView({ block: "nearest" });
+    const info = document.getElementById("history-info");
+    if (info) info.textContent = `${undo.length} step${undo.length === 1 ? "" : "s"}` + (History.diskSteps ? ` · ${History.diskSteps} on disk` : "");
   },
 
   // ---- gallery -------------------------------------------------------------------------

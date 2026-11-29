@@ -24,7 +24,9 @@ const Filters = {
     if (!layer) return;
     const region = this.layerRegion(layer, Editor.selection);
     if (!region) return;
-    History.record(name);
+    const label = { edge: "Find edges", "auto-contrast": "Auto adjust", "auto-bw": "Auto B&W", polar: "Polar coordinates" }[name] ||
+      name.charAt(0).toUpperCase() + name.slice(1).replace(/-/g, " ");
+    History.record(label);
     const img = layer.ctx.getImageData(region.x, region.y, region.w, region.h);
     const out = this.direct[name](img) || img;
     layer.ctx.putImageData(out, region.x, region.y);
