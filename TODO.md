@@ -13,7 +13,7 @@ Features are compared against Pixlr Editor (not Express). Most important first.
       Needs a reference screenshot of Pixlr Editor.
 
 ## Layers
-- [ ] Free transform (Ctrl+R): move, scale, rotate handles on a layer or selection
+- [x] Free transform (Ctrl+R): move, scale, rotate handles on a layer or selection
 - [ ] Free distort (Ctrl+K): perspective corners
 - [ ] Layer masks: add, apply, remove, invert, mask to/from selection
 - [ ] Editable text layers, with alignment
