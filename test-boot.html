@@ -68,6 +68,7 @@ window.onerror = function (msg, src, line, col) {
 <script src="js/editor.js"></script>
 <script src="js/storage.js"></script>
 <script src="js/brushes.js"></script>
+<script src="js/retouch.js"></script>
 <script src="js/tools.js"></script>
 <script src="js/transform.js"></script>
 <script src="js/pxz.js"></script>
@@ -235,7 +236,8 @@ window.onerror = function (msg, src, line, col) {
     press("a"); if (Tools.current !== "colorReplace") return false;
     press("r"); if (Tools.current !== "sponge") return false;
     press("f"); if (Tools.current !== "fill") return false;
-    press("d"); if (Tools.current !== "blur") return false;
+    press("d"); if (Tools.current !== "blur" || Tools.opts.blurMode !== "blur") return false;
+    press("d"); if (Tools.current !== "blur" || Tools.opts.blurMode !== "sharpen") return false;
     press("d"); if (Tools.current !== "smudge") return false;
     press("z"); return Tools.current === "zoom";
   });
@@ -437,6 +439,59 @@ window.onerror = function (msg, src, line, col) {
     const hidden = !Editor.doc.layers[Editor.doc.layers.length - 1].visible;
     History.undo();
     return hidden && Editor.doc.layers[Editor.doc.layers.length - 1].visible;
+  });
+
+  const retouchSetup = (fill) => {
+    Editor.newDocument(200, 100, "#000000");
+    const l = Editor.activeLayer();
+    fill(l.ctx);
+    Object.assign(Tools.opts, { tip: "round", size: 40, flow: 100, spacing: 10, softness: 0, pressure: "size" });
+    return l;
+  };
+  const px = (x, y) => Editor.activeLayer().ctx.getImageData(x, y, 1, 1).data;
+  check("sharpen increases local contrast", () => {
+    retouchSetup(ctx => { ctx.fillStyle = "#606060"; ctx.fillRect(0, 0, 100, 100); ctx.fillStyle = "#a0a0a0"; ctx.fillRect(100, 0, 100, 100); });
+    Object.assign(Tools.opts, { blurMode: "sharpen", strength: 60 });
+    paint("blur", [{ x: 100, y: 20 }, { x: 100, y: 80 }]);
+    const a = px(98, 50)[0], b = px(101, 50)[0];
+    if (!(a < 0x60 - 4 && b > 0xa0 + 4)) throw new Error(`dark side ${a}, light side ${b}`);
+    return true;
+  });
+  check("dodge range: shadows affects dark, not light", () => {
+    retouchSetup(ctx => { ctx.fillStyle = "#303030"; ctx.fillRect(0, 0, 100, 100); ctx.fillStyle = "#e0e0e0"; ctx.fillRect(100, 0, 100, 100); });
+    Object.assign(Tools.opts, { dodgeMode: "dodge", range: "shadows", exposure: 60 });
+    paint("dodge", [{ x: 20, y: 50 }, { x: 180, y: 50 }]);
+    return px(50, 50)[0] > 0x30 + 40 && px(150, 50)[0] === 0xe0;
+  });
+  check("sponge: increase saturation, temperature warms", () => {
+    retouchSetup(ctx => { ctx.fillStyle = "#806060"; ctx.fillRect(0, 0, 200, 100); });
+    Object.assign(Tools.opts, { spongeMode: "saturation", spongeDir: "increase", exposure: 80 });
+    paint("sponge", [{ x: 20, y: 30 }, { x: 180, y: 30 }]);
+    const sat = px(100, 30);
+    Object.assign(Tools.opts, { spongeMode: "temperature", spongeDir: "increase", exposure: 80 });
+    paint("sponge", [{ x: 20, y: 75 }, { x: 180, y: 75 }]);
+    const warm = px(100, 75);
+    if (!(sat[0] - sat[1] > 0x20 + 20 && warm[0] > 0x80 + 30 && warm[2] < 0x60 - 30)) throw new Error(`sat=${[...sat]} warm=${[...warm]}`);
+    return true;
+  });
+  check("low flow builds the effect up gradually", () => {
+    retouchSetup(ctx => { ctx.fillStyle = "#ff0000"; ctx.fillRect(0, 0, 200, 100); });
+    Object.assign(Tools.opts, { spongeMode: "saturation", spongeDir: "decrease", exposure: 100, flow: 15, spacing: 100 });
+    paint("sponge", [{ x: 100, y: 50 }]);
+    const once = px(100, 50);
+    Tools.opts.spacing = 5;
+    paint("sponge", [{ x: 90, y: 50 }, { x: 110, y: 50 }]);
+    const more = px(100, 50);
+    return once[1] > 0 && once[1] < 80 && more[1] > once[1] + 20;
+  });
+  check("smudge finger painting lays down brush color", () => {
+    retouchSetup(ctx => { ctx.fillStyle = "#ffffff"; ctx.fillRect(0, 0, 200, 100); });
+    Object.assign(Tools.opts, { fingerPaint: true, strength: 90, size: 30 });
+    Tools.color = "#0000ff";
+    paint("smudge", [{ x: 20, y: 50 }, { x: 60, y: 50 }]);
+    Tools.opts.fingerPaint = false;
+    const d = px(40, 50);
+    return d[2] > 200 && d[0] < 200;
   });
 
   // Fresh document for the transform checks: a 100x50 red block at (100, 100).

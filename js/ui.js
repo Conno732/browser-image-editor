@@ -30,8 +30,8 @@ const UI = {
     move: "Move (V)", select: "Select (M)", crop: "Crop (C)", brush: "Brush (B)",
     eraser: "Eraser (E)", fill: "Fill (F)", eyedropper: "Picker (I)",
     text: "Text (T)", shape: "Shape (U)", clone: "Clone Stamp (S)", hand: "Hand (hold Space)",
-    smudge: "Smudge (D, press again for Blur)", blur: "Blur (D, press again for Smudge)",
-    dodge: "Dodge / Burn (O)", sponge: "Sponge (R)", colorReplace: "Color Replace (A)", zoom: "Zoom (Z)",
+    smudge: "Smudge (D cycles Blur, Sharpen, Smudge)", blur: "Blur / Sharpen (D cycles Blur, Sharpen, Smudge)",
+    dodge: "Dodge / Burn (O)", sponge: "Sponge / Color (R)", colorReplace: "Color Replace (A)", zoom: "Zoom (Z)",
   },
 
   init() {
@@ -359,6 +359,19 @@ const UI = {
       return btn;
     };
 
+    // Retouch brushes use the brush engine: tip, size, flow and pen pressure.
+    const addRetouchOptions = (label, key) => {
+      addSelect("Tip", "tip", Brushes.TIPS);
+      bar.lastChild.querySelector("select").addEventListener("change", () => {
+        Tools.opts.spacing = Brushes.SPACING[Tools.opts.tip] || 10;
+        UI.renderToolOptions();
+      });
+      addSlider("Size", "size", 1, 300);
+      addSlider(label, key, 1, 100);
+      addSlider("Flow", "flow", 1, 100);
+      addSelect("Pen pressure", "pressure", [["size", "Size"], ["flow", "Flow"], ["both", "Size + flow"], ["off", "Off"]]);
+    };
+
     const addBrushOptions = () => {
       addSelect("Tip", "tip", Brushes.TIPS);
       bar.lastChild.querySelector("select").addEventListener("change", () => {
@@ -398,16 +411,22 @@ const UI = {
     } else if (t === "smudge") {
       addSlider("Size", "size", 1, 300);
       addSlider("Strength", "strength", 1, 100);
+      const fp = document.createElement("label");
+      fp.innerHTML = `<input type="checkbox"${Tools.opts.fingerPaint ? " checked" : ""}> Finger painting`;
+      fp.querySelector("input").addEventListener("change", e => { Tools.opts.fingerPaint = e.target.checked; });
+      bar.appendChild(fp);
+      if (Tools.opts.fingerPaint) addColor();
     } else if (t === "blur") {
-      addSlider("Size", "size", 1, 300);
-      addSlider("Strength", "strength", 1, 100);
+      addSelect("Mode", "blurMode", [["blur", "Blur"], ["sharpen", "Sharpen"]]);
+      addRetouchOptions("Strength", "strength");
     } else if (t === "dodge") {
       addSelect("Mode", "dodgeMode", [["dodge", "Dodge (lighten)"], ["burn", "Burn (darken)"]]);
-      addSlider("Size", "size", 1, 300);
-      addSlider("Exposure", "exposure", 1, 100);
+      addSelect("Range", "range", [["shadows", "Shadows"], ["midtones", "Midtones"], ["highlights", "Highlights"]]);
+      addRetouchOptions("Exposure", "exposure");
     } else if (t === "sponge") {
-      addSlider("Size", "size", 1, 300);
-      addSlider("Flow", "exposure", 1, 100);
+      addSelect("Mode", "spongeMode", [["saturation", "Saturation"], ["vibrance", "Vibrance"], ["temperature", "Temperature"]]);
+      addSelect("", "spongeDir", [["increase", "Increase"], ["decrease", "Decrease"]]);
+      addRetouchOptions("Amount", "exposure");
     } else if (t === "colorReplace") {
       addColor();
       addSelect("Mode", "replaceMode", [["auto", "Auto (hue + saturation)"], ["hue", "Hue"],

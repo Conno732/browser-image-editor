@@ -314,8 +314,16 @@
       Colors.cycle(e.shiftKey ? -1 : 1);
       return;
     }
-    if (key === "d") {
-      Tools.set(Tools.current === "blur" ? "smudge" : "blur");
+    if (key === "d") { // Blur -> Sharpen -> Smudge -> Blur
+      if (Tools.current === "blur" && Tools.opts.blurMode === "blur") {
+        Tools.opts.blurMode = "sharpen";
+        Tools.set("blur");
+      } else if (Tools.current === "blur") {
+        Tools.set("smudge");
+      } else {
+        Tools.opts.blurMode = "blur";
+        Tools.set("blur");
+      }
       return;
     }
     const toolKeys = {

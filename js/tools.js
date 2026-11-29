@@ -42,6 +42,11 @@ const Tools = {
     strength: 60,         // smudge / blur
     exposure: 30,         // dodge / burn
     dodgeMode: "dodge",   // dodge | burn
+    range: "midtones",    // dodge/burn: shadows | midtones | highlights
+    blurMode: "blur",     // blur | sharpen
+    spongeMode: "saturation", // saturation | vibrance | temperature
+    spongeDir: "decrease",    // increase | decrease
+    fingerPaint: false,   // smudge starts with the brush color
     replaceMode: "auto",  // auto | hue | saturation | brightness | fill
     hardTip: true,
   },
@@ -179,10 +184,16 @@ const Tools = {
     return e && e.pointerType === "pen" && e.pressure > 0 ? e.pressure : 1;
   },
 
-  _beginBrush(p, e, erase) {
-    if (!this._startStroke(p, erase ? "Eraser" : "Brush")) return;
+  // effect(src) -> processed copy of the layer: the stroke then reveals that
+  // copy instead of painting color (blur, sharpen, dodge/burn, sponge).
+  _beginBrush(p, e, erase, effect, label) {
+    if (!this._startStroke(p, label || (erase ? "Eraser" : "Brush"))) return;
     const s = this.state;
     s.erase = erase;
+    if (effect) {
+      s.effect = effect(s.snapshot);
+      s.temp = Utils.createCanvas(s.layer.canvas.width, s.layer.canvas.height);
+    }
     s.buffer = Utils.createCanvas(s.layer.canvas.width, s.layer.canvas.height);
     s.bctx = s.buffer.getContext("2d");
     s.last = s.points[0];
@@ -221,7 +232,7 @@ const Tools = {
     const usesSize = o.pressure === "size" || o.pressure === "both";
     const usesFlow = o.pressure === "flow" || o.pressure === "both";
     const size = Math.max(1, o.size * (usesSize ? pressure : 1));
-    const color = s.erase ? "#000000" : this.color;
+    const color = s.erase || s.effect ? "#000000" : this.color;
     const tip = Brushes.tinted(s.tip, Math.floor(s.rand() * Brushes.variants(s.tip)), o.softness, color);
     const mode = Brushes.ROTATE[s.tip];
     const angle = mode === "random" ? s.rand() * Math.PI * 2
@@ -241,13 +252,23 @@ const Tools = {
 
   _compositeBrush() {
     const s = this.state, layer = s.layer, ctx = layer.ctx;
+    let src = s.buffer;
+    if (s.effect) {
+      // the processed layer, cut down to where the stroke has painted
+      const t = s.temp.getContext("2d");
+      t.globalCompositeOperation = "copy";
+      t.drawImage(s.effect, 0, 0);
+      t.globalCompositeOperation = "destination-in";
+      t.drawImage(s.buffer, 0, 0);
+      src = s.temp;
+    }
     ctx.save();
     ctx.clearRect(0, 0, layer.canvas.width, layer.canvas.height);
     ctx.drawImage(s.snapshot, 0, 0);
     this._clipSelection(ctx, layer);
-    ctx.globalAlpha = this.opts.opacity / 100;
+    ctx.globalAlpha = s.effect ? 1 : this.opts.opacity / 100;
     if (s.erase) ctx.globalCompositeOperation = "destination-out";
-    ctx.drawImage(s.buffer, 0, 0);
+    ctx.drawImage(src, 0, 0);
     ctx.restore();
     Editor.render();
   },
@@ -527,100 +548,67 @@ const Tools = {
       },
     },
 
+    // Smudge: carries a soft-edged sample of the pixels under the brush and
+    // blends it in along the drag; Strength is how much of the carried color
+    // survives each step. Finger painting starts the stroke with brush color.
     smudge: {
-      hint: "Drag to smear pixels. Strength controls how far color carries.",
-      down(p) {
+      hint: "Drag to smear pixels. Strength is how far color carries. Finger painting starts with the brush color.",
+      down(p, e) {
         const layer = Editor.activeLayer();
         if (!layer || !layer.visible) return;
         History.record("Smudge");
         const local = Tools._local(p, layer);
-        Tools.state = { layer, last: local, painting: true };
-        Tools.defs.smudge._capture(local);
+        Tools.state = { layer, last: local, painting: true, carry: 0 };
+        Tools.defs.smudge._capture(local, Tools.opts.fingerPaint);
       },
-      // Grab a round stamp of pixels under the point; dragging repeatedly
-      // deposits and re-grabs it, which smears color along the path.
-      _capture(pt) {
+      _size() {
+        return Math.max(2, Math.round(Tools.opts.size));
+      },
+      // Fill the carried stamp from the layer (or brush color), with soft edges.
+      _capture(pt, withColor) {
         const s = Tools.state;
-        const size = Math.max(2, Tools.opts.size);
-        if (!s.stamp || s.stamp.width !== size) s.stamp = Utils.createCanvas(size, size);
+        const size = this._size();
+        if (!s.stamp || s.stamp.width !== size) {
+          s.stamp = Utils.createCanvas(size, size);
+          s.scratch = Utils.createCanvas(size, size);
+        }
         const sctx = s.stamp.getContext("2d");
         sctx.save();
-        sctx.clearRect(0, 0, size, size);
-        sctx.drawImage(s.layer.canvas, pt.x - size / 2, pt.y - size / 2, size, size, 0, 0, size, size);
+        sctx.globalCompositeOperation = "copy";
+        if (withColor) {
+          sctx.fillStyle = Tools.color;
+          sctx.fillRect(0, 0, size, size);
+        } else {
+          sctx.drawImage(s.layer.canvas, pt.x - size / 2, pt.y - size / 2, size, size, 0, 0, size, size);
+        }
         sctx.globalCompositeOperation = "destination-in";
-        sctx.beginPath();
-        sctx.arc(size / 2, size / 2, size / 2, 0, Math.PI * 2);
-        sctx.fill();
+        sctx.drawImage(Brushes.mask("round", 0, 70), 0, 0, size, size);
         sctx.restore();
       },
       move(p) {
         const s = Tools.state;
         if (!s.painting) return;
-        const layer = s.layer;
+        const layer = s.layer, ctx = layer.ctx;
         const cur = Tools._local(p, layer);
-        const size = Math.max(2, Tools.opts.size);
+        const size = this._size();
         const dx = cur.x - s.last.x, dy = cur.y - s.last.y;
-        const dist = Math.sqrt(dx * dx + dy * dy);
-        const step = Math.max(1, size / 6);
-        if (dist < step) return;
-        const alpha = Utils.clamp(Tools.opts.strength / 100 * 0.9, 0.05, 0.95);
-        const ctx = layer.ctx;
-        let q = s.last;
-        for (let t = step; t <= dist; t += step) {
-          q = { x: s.last.x + dx * t / dist, y: s.last.y + dy * t / dist };
+        const dist = Math.hypot(dx, dy);
+        const step = Math.max(1, size / 16);
+        const keep = Utils.clamp(Tools.opts.strength / 100, 0.02, 0.98);
+        let t = step - s.carry;
+        while (t <= dist) {
+          const q = { x: s.last.x + dx * t / dist, y: s.last.y + dy * t / dist };
+          // deposit the carried color, then pick up what is now under the brush:
+          // the stamp becomes a mix of carried and underlying color
           ctx.save();
           Tools._clipSelection(ctx, layer);
-          ctx.globalAlpha = alpha;
+          ctx.globalAlpha = keep;
           ctx.drawImage(s.stamp, q.x - size / 2, q.y - size / 2);
           ctx.restore();
-          Tools.defs.smudge._capture(q);
+          this._capture(q, false);
+          t += step;
         }
-        s.last = q;
-        Editor.render();
-      },
-      up() {
-        if (Tools.state.painting) { UI.refreshLayers(); Editor.render(); }
-        Tools.state = {};
-      },
-    },
-
-    blur: {
-      hint: "Paint to blur. Strength sets the blur radius.",
-      down(p) {
-        const layer = Editor.activeLayer();
-        if (!layer || !layer.visible) return;
-        History.record("Blur brush");
-        const blurred = Utils.createCanvas(layer.canvas.width, layer.canvas.height);
-        const bctx = blurred.getContext("2d");
-        bctx.filter = `blur(${Math.max(0.5, Tools.opts.strength / 10).toFixed(1)}px)`;
-        bctx.drawImage(layer.canvas, 0, 0);
-        const local = Tools._local(p, layer);
-        Tools.state = { layer, blurred, last: local, painting: true };
-        Tools.defs.blur._stamp(local);
-        Editor.render();
-      },
-      _stamp(pt) {
-        const s = Tools.state;
-        const ctx = s.layer.ctx;
-        ctx.save();
-        Tools._clipSelection(ctx, s.layer);
-        ctx.beginPath();
-        ctx.arc(pt.x, pt.y, Tools.opts.size / 2, 0, Math.PI * 2);
-        ctx.clip();
-        ctx.drawImage(s.blurred, 0, 0);
-        ctx.restore();
-      },
-      move(p) {
-        const s = Tools.state;
-        if (!s.painting) return;
-        const cur = Tools._local(p, s.layer);
-        const dx = cur.x - s.last.x, dy = cur.y - s.last.y;
-        const dist = Math.sqrt(dx * dx + dy * dy);
-        const step = Math.max(1, Tools.opts.size / 4);
-        for (let t = step; t <= dist; t += step) {
-          Tools.defs.blur._stamp({ x: s.last.x + dx * t / dist, y: s.last.y + dy * t / dist });
-        }
-        Tools.defs.blur._stamp(cur);
+        s.carry = dist - (t - step);
         s.last = cur;
         Editor.render();
       },
@@ -630,15 +618,47 @@ const Tools = {
       },
     },
 
-    dodge: blendBrush("Dodge/Burn", "Drag to lighten (dodge) or darken (burn).", () => {
-      const dodge = Tools.opts.dodgeMode === "dodge";
-      const g = dodge ? Math.round(Tools.opts.exposure * 2) : 255 - Math.round(Tools.opts.exposure * 2);
-      Tools._blendStroke(dodge ? "color-dodge" : "color-burn", `rgb(${g},${g},${g})`, 1, 0);
-    }),
+    // Blur / Sharpen share a tool (D cycles Blur, Sharpen, Smudge).
+    blur: {
+      hint: "Paint to blur or sharpen. Strength sets how much; lower Flow to build it up.",
+      down(p, e) {
+        const sharpen = Tools.opts.blurMode === "sharpen";
+        Tools._beginBrush(p, e, false, (src) => sharpen ? Retouch.sharpen(src, Tools.opts.strength)
+          : Retouch.blur(src, Tools.opts.strength), sharpen ? "Sharpen" : "Blur");
+      },
+      move(p, e) { Tools._brushTo(p, e); },
+      up() {
+        if (Tools.state.painting) UI.refreshLayers();
+        Tools.state = {};
+      },
+    },
 
-    sponge: blendBrush("Sponge", "Drag to desaturate.", () => {
-      Tools._blendStroke("saturation", "#808080", Tools.opts.exposure / 100, 0);
-    }),
+    dodge: {
+      hint: "Drag to lighten (dodge) or darken (burn) the chosen tonal range.",
+      down(p, e) {
+        const burn = Tools.opts.dodgeMode === "burn";
+        Tools._beginBrush(p, e, false, (src) => Retouch.dodgeBurn(src, burn, Tools.opts.range, Tools.opts.exposure),
+          burn ? "Burn" : "Dodge");
+      },
+      move(p, e) { Tools._brushTo(p, e); },
+      up() {
+        if (Tools.state.painting) UI.refreshLayers();
+        Tools.state = {};
+      },
+    },
+
+    sponge: {
+      hint: "Drag to change saturation, vibrance or temperature.",
+      down(p, e) {
+        Tools._beginBrush(p, e, false, (src) => Retouch.sponge(src, Tools.opts.spongeMode,
+          Tools.opts.spongeDir !== "decrease", Tools.opts.exposure), "Sponge");
+      },
+      move(p, e) { Tools._brushTo(p, e); },
+      up() {
+        if (Tools.state.painting) UI.refreshLayers();
+        Tools.state = {};
+      },
+    },
 
     // Replaces color while keeping the shading underneath: each mode takes
     // the matching component(s) from the brush color.
