@@ -34,7 +34,9 @@ const Tools = {
     spacing: 10,          // dab spacing, % of size
     pressure: "size",     // pen pressure drives: off | size | flow | both
     tolerance: 30,
-    shape: "rectangle",   // rectangle | ellipse | line
+    shape: "rectangle",   // see Tools.SHAPES
+    corner: 20,           // rounded rectangle radius, % of the short side
+    points: 5,            // star points / polygon sides
     shapeMode: "fill",    // fill | outline
     strokeWidth: 4,
     strength: 60,         // smudge / blur
@@ -98,6 +100,74 @@ const Tools = {
     ctx.beginPath();
     ctx.rect(s.x - layer.x, s.y - layer.y, s.w, s.h);
     ctx.clip();
+  },
+
+  // ---- shapes -------------------------------------------------------------------
+
+  SHAPES: [
+    ["rectangle", "Rectangle"], ["rounded", "Rounded rectangle"], ["ellipse", "Ellipse"],
+    ["triangle", "Triangle"], ["right-triangle", "Right triangle"], ["polygon", "Polygon"],
+    ["star", "Star"], ["heart", "Heart"], ["arrow", "Arrow"], ["bubble", "Speech bubble"],
+    ["line", "Line"],
+  ],
+
+  // Trace a shape into the current path, fitted to the box from o to cur
+  // (the line goes from o to cur).
+  shapePath(ctx, kind, o, cur) {
+    if (kind === "line") {
+      ctx.moveTo(o.x, o.y);
+      ctx.lineTo(cur.x, cur.y);
+      return;
+    }
+    const r = Utils.normalizeRect(o.x, o.y, cur.x, cur.y);
+    const { x, y, w, h } = r;
+    const cx = x + w / 2, cy = y + h / 2;
+    const poly = (pts) => pts.forEach(([px, py], i) => i ? ctx.lineTo(px, py) : ctx.moveTo(px, py));
+    if (kind === "rectangle") {
+      ctx.rect(x, y, w, h);
+    } else if (kind === "rounded") {
+      ctx.roundRect(x, y, w, h, Math.min(w, h) / 2 * Math.min(100, this.opts.corner) / 100);
+    } else if (kind === "ellipse") {
+      ctx.ellipse(cx, cy, w / 2, h / 2, 0, 0, Math.PI * 2);
+    } else if (kind === "triangle") {
+      poly([[cx, y], [x + w, y + h], [x, y + h]]);
+    } else if (kind === "right-triangle") {
+      poly([[x, y], [x + w, y + h], [x, y + h]]);
+    } else if (kind === "polygon" || kind === "star") {
+      const n = Math.max(3, Math.min(24, this.opts.points | 0));
+      const pts = [];
+      const steps = kind === "star" ? n * 2 : n;
+      for (let i = 0; i < steps; i++) {
+        const a = -Math.PI / 2 + i * Math.PI * 2 / steps;
+        const k = kind === "star" && i % 2 ? 0.45 : 1;
+        pts.push([cx + Math.cos(a) * w / 2 * k, cy + Math.sin(a) * h / 2 * k]);
+      }
+      poly(pts);
+    } else if (kind === "heart") {
+      ctx.moveTo(cx, y + h * 0.25);
+      ctx.bezierCurveTo(cx, y, x, y, x, y + h * 0.3);
+      ctx.bezierCurveTo(x, y + h * 0.55, cx, y + h * 0.75, cx, y + h);
+      ctx.bezierCurveTo(cx, y + h * 0.75, x + w, y + h * 0.55, x + w, y + h * 0.3);
+      ctx.bezierCurveTo(x + w, y, cx, y, cx, y + h * 0.25);
+    } else if (kind === "arrow") {
+      // points the way it was dragged (left or right)
+      const right = cur.x >= o.x;
+      const head = Math.min(w * 0.45, h);
+      const t = h * 0.3;
+      const pts = [[0, cy - t], [w - head, cy - t], [w - head, y], [w, cy], [w - head, y + h], [w - head, cy + t], [0, cy + t]];
+      poly(pts.map(([px, py]) => [right ? x + px : x + w - px, py]));
+    } else if (kind === "bubble") {
+      const bh = h * 0.78, rad = Math.min(w, bh) * 0.25;
+      ctx.moveTo(x + rad, y);
+      ctx.arcTo(x + w, y, x + w, y + bh, rad);
+      ctx.arcTo(x + w, y + bh, x, y + bh, rad);
+      ctx.lineTo(x + w * 0.38, y + bh);
+      ctx.lineTo(x + w * 0.2, y + h);
+      ctx.lineTo(x + w * 0.24, y + bh);
+      ctx.arcTo(x, y + bh, x, y, rad);
+      ctx.arcTo(x, y, x + w, y, rad);
+    }
+    ctx.closePath();
   },
 
   // ---- stamp brush (brush and eraser) ------------------------------------------
@@ -385,16 +455,7 @@ const Tools = {
         const kind = Tools.opts.shape;
         const outline = Tools.opts.shapeMode === "outline";
         ctx.beginPath();
-        if (kind === "rectangle") {
-          const r = Utils.normalizeRect(o.x, o.y, cur.x, cur.y);
-          ctx.rect(r.x, r.y, r.w, r.h);
-        } else if (kind === "ellipse") {
-          const r = Utils.normalizeRect(o.x, o.y, cur.x, cur.y);
-          ctx.ellipse(r.x + r.w / 2, r.y + r.h / 2, r.w / 2, r.h / 2, 0, 0, Math.PI * 2);
-        } else {
-          ctx.moveTo(o.x, o.y);
-          ctx.lineTo(cur.x, cur.y);
-        }
+        Tools.shapePath(ctx, kind, o, cur);
         if (kind === "line" || outline) ctx.stroke();
         else ctx.fill();
         ctx.restore();

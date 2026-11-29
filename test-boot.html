@@ -393,6 +393,26 @@ window.onerror = function (msg, src, line, col) {
     return gone === 0 && half > 115 && half < 140;
   });
 
+  check("shape presets fill their box and leave corners as they should", () => {
+    const cornerFree = new Set(["rounded", "ellipse", "triangle", "polygon", "star", "heart", "arrow", "bubble"]);
+    for (const [kind] of Tools.SHAPES) {
+      if (kind === "line") continue;
+      Editor.newDocument(200, 200, "transparent");
+      Object.assign(Tools.opts, { shape: kind, shapeMode: "fill", opacity: 100, corner: 30, points: 5 });
+      Tools.color = "#000000";
+      Tools.set("shape");
+      Tools.down({ x: 20, y: 20 }, {});
+      Tools.move({ x: 180, y: 180 }, {});
+      Tools.up({ x: 180, y: 180 }, {});
+      const a = (x, y) => Editor.activeLayer().ctx.getImageData(x, y, 1, 1).data[3];
+      const mid = kind === "bubble" ? a(100, 80) : kind === "right-triangle" ? a(60, 140) : a(100, 110);
+      if (mid < 200) throw new Error(kind + " middle empty");
+      if (cornerFree.has(kind) && a(23, 23) > 0 && a(177, 23) > 0) throw new Error(kind + " filled top corners");
+      if (a(10, 10) || a(190, 190)) throw new Error(kind + " drew outside its box");
+    }
+    return true;
+  });
+
   // Fresh document for the transform checks: a 100x50 red block at (100, 100).
   const setupBlock = () => {
     Editor.newDocument(600, 400, "transparent");

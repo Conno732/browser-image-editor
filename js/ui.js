@@ -383,7 +383,11 @@ const UI = {
       addSlider("Tolerance", "tolerance", 0, 255);
     } else if (t === "shape") {
       addColor();
-      addSelect("Shape", "shape", [["rectangle", "Rectangle"], ["ellipse", "Ellipse"], ["line", "Line"]]);
+      addSelect("Shape", "shape", Tools.SHAPES);
+      bar.lastChild.querySelector("select").addEventListener("change", () => UI.renderToolOptions());
+      if (Tools.opts.shape === "rounded") addSlider("Corners", "corner", 1, 100);
+      if (Tools.opts.shape === "star") addSlider("Points", "points", 3, 24);
+      if (Tools.opts.shape === "polygon") addSlider("Sides", "points", 3, 24);
       addSelect("Mode", "shapeMode", [["fill", "Fill"], ["outline", "Outline"]]);
       addSlider("Stroke", "strokeWidth", 1, 100);
       addSlider("Opacity", "opacity", 1, 100);
