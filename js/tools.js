@@ -307,8 +307,7 @@ const Tools = {
         const flat = Editor.flattenToCanvas();
         const d = flat.getContext("2d").getImageData(x, y, 1, 1).data;
         if (d[3] === 0) return;
-        Tools.color = Utils.rgbToHex(d[0], d[1], d[2]);
-        UI.renderToolOptions();
+        Colors.set(Utils.rgbToHex(d[0], d[1], d[2]));
       },
     },
 

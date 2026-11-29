@@ -70,6 +70,7 @@ window.onerror = function (msg, src, line, col) {
 <script src="js/tools.js"></script>
 <script src="js/transform.js"></script>
 <script src="js/pxz.js"></script>
+<script src="js/colors.js"></script>
 <script src="js/ui.js"></script>
 <script src="js/main.js"></script>
 <script>
@@ -264,6 +265,54 @@ window.onerror = function (msg, src, line, col) {
     const on = document.body.classList.contains("preview");
     window.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab" }));
     return on && !document.body.classList.contains("preview");
+  });
+
+  check("palette: X cycles colors, Shift+X goes back", () => {
+    const key = (k, opts) => window.dispatchEvent(new KeyboardEvent("keydown", Object.assign({ key: k }, opts)));
+    Colors.palette = ["#111111", "#222222", "#333333"]; Colors.select(0);
+    key("x"); if (Tools.color !== "#222222") return false;
+    key("x"); key("x"); if (Tools.color !== "#111111") return false;
+    key("X", { shiftKey: true });
+    return Tools.color === "#333333" && Colors.active === 2;
+  });
+  check("palette: add, edit and remove colors", () => {
+    Colors.select(0);
+    Colors.add("#abcdef");
+    if (Colors.palette.length !== 4 || Colors.active !== 1 || Tools.color !== "#abcdef") return false;
+    Colors.set("#00ff00");
+    if (Colors.palette[1] !== "#00ff00") return false;
+    Colors.remove(1);
+    return Colors.palette.length === 3 && Tools.color === Colors.palette[Colors.active];
+  });
+  check("palette persists and the well shows it", () => {
+    const saved = JSON.parse(localStorage.getItem("pixel.palette"));
+    return saved.colors.length === 3 && getComputedStyle(document.querySelector("#color-well .cw-cur")).backgroundColor !== "";
+  });
+  check("picker wheel and brightness set the color", () => {
+    Colors.open();
+    const pop = document.getElementById("color-pop");
+    const wheel = pop.querySelector(".cp-wheel");
+    const b = wheel.getBoundingClientRect();
+    // rightmost edge of the wheel = hue 0, full saturation -> red at full brightness
+    Colors.hsv[2] = 1;
+    wheel.dispatchEvent(new PointerEvent("pointerdown", { clientX: b.right - 1, clientY: b.top + b.height / 2, pointerId: 1 }));
+    const red = Tools.color;
+    const v = pop.querySelector(".cp-v"); v.value = 50; v.dispatchEvent(new Event("input"));
+    const dark = Tools.color;
+    pop.querySelector(".cp-add").click();
+    const added = Colors.palette.length === 4;
+    Colors.close();
+    if (!(red.startsWith("#ff") && parseInt(red.slice(3, 5), 16) < 20)) throw new Error("red=" + red);
+    const [r, g, bl] = [1, 3, 5].map(i => parseInt(dark.slice(i, i + 2), 16));
+    if (!(r >= 126 && r <= 129 && g < 4 && bl < 4)) throw new Error("dark=" + dark);
+    return added;
+  });
+  check("eyedropper sets the palette color", () => {
+    Colors.select(0);
+    Editor.activeLayer().ctx.fillStyle = "#123456"; Editor.activeLayer().ctx.fillRect(0, 0, 4, 4);
+    Tools.set("eyedropper");
+    Tools.down({ x: 1, y: 1 }, {});
+    return Colors.palette[0] === "#123456" && Tools.color === "#123456";
   });
 
   // Fresh document for the transform checks: a 100x50 red block at (100, 100).

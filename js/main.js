@@ -4,6 +4,7 @@
   const canvas = document.getElementById("view");
   Editor.init(canvas);
   UI.init();
+  Colors.init();
   Tools.set("brush");
   Editor.newDocument(1280, 800, "#ffffff");
 
@@ -220,6 +221,10 @@
       return;
     }
 
+    if (key === "x") {
+      Colors.cycle(e.shiftKey ? -1 : 1);
+      return;
+    }
     if (key === "d") {
       Tools.set(Tools.current === "blur" ? "smudge" : "blur");
       return;
@@ -244,7 +249,8 @@
         Editor.deleteSelectionContents();
         break;
       case "Escape":
-        if (document.querySelector(".context-menu")) UI.closeContextMenu();
+        if (Colors.pop) Colors.close();
+        else if (document.querySelector(".context-menu")) UI.closeContextMenu();
         else if (Transform.active) Transform.cancel();
         else if (Tools.current === "crop" && Tools.cropRect) Tools.cancelCrop();
         else Editor.deselect();

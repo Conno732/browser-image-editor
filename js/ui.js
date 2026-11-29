@@ -292,7 +292,9 @@ const UI = {
   // ---- toolbar ---------------------------------------------------------------
 
   buildToolbar() {
-    const bar = document.getElementById("toolbar");
+    const bar = document.createElement("div");
+    bar.id = "tool-list";
+    document.getElementById("toolbar").appendChild(bar);
     for (const name of this.toolOrder) {
       const btn = document.createElement("button");
       btn.className = "tool-btn";
@@ -321,7 +323,7 @@ const UI = {
     const addColor = () => {
       const label = document.createElement("label");
       label.innerHTML = `Color <input type="color" value="${Tools.color}">`;
-      label.querySelector("input").addEventListener("input", e => { Tools.color = e.target.value; });
+      label.querySelector("input").addEventListener("input", e => Colors.set(e.target.value));
       bar.appendChild(label);
     };
     const addSlider = (text, key, min, max) => {
