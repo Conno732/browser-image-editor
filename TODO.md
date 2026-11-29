@@ -7,6 +7,9 @@ Features are compared against Pixlr Editor (not Express). Most important first.
 - [ ] Longer undo: steps past the in-memory buffer spill to disk instead of being
       dropped; Ctrl+S checkpoints (named versions) you can restore
 - [ ] Heal (H): spot / soft / object
+- [ ] Spectrum brush color: pick several colors on a band; the stroke fades
+      between them as you paint, driven by distance travelled and/or brush
+      speed (the band sets how quickly each axis moves through the colors)
 - [ ] Graphical Curves editor (the current Curves dialog uses sliders)
 
 ## Hosting
@@ -36,6 +39,7 @@ Features are compared against Pixlr Editor (not Express). Most important first.
 
 ## Tools
 - [x] Brush tips and textures, flow, pen pressure
+- [x] Brush depth (lit edge + cast shadow per stroke), multiply/screen blend, color variation
 - [x] Sharpen mode on the D brush; dodge/burn ranges; sponge saturation/vibrance/temperature
 - [x] Smudge finger painting; color palette with X to cycle
 - [ ] Gradient (G), Liquify (Q), Cutout (K), Frame (N), Pen (P)
