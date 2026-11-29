@@ -88,13 +88,12 @@ body {
 
 /* ---------- Tool options bar ---------- */
 #tool-options {
-  display: flex; align-items: center; gap: 14px;
-  height: 40px;
+  display: flex; align-items: center; flex-wrap: wrap; gap: 4px 14px;
+  min-height: 40px;
   background: var(--bg-panel);
   border-bottom: 1px solid var(--border);
-  padding: 0 12px;
+  padding: 5px 12px;
   flex: none;
-  overflow-x: auto;
 }
 #tool-options label { display: flex; align-items: center; gap: 6px; color: var(--text-dim); white-space: nowrap; }
 #tool-options input[type=range] { width: 90px; }

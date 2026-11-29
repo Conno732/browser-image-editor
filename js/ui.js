@@ -437,6 +437,11 @@ const UI = {
       if (Tools.opts.tip === "round") addSlider("Softness", "softness", 0, 100);
       addSlider("Spacing", "spacing", 1, 100);
       addSelect("Pen pressure", "pressure", [["size", "Size"], ["flow", "Flow"], ["both", "Size + flow"], ["off", "Off"]]);
+      if (Tools.current === "brush") {
+        addSlider("Depth", "depth", 0, 100);
+        addSelect("Blend", "brushBlend", [["normal", "Normal"], ["multiply", "Multiply (marker)"], ["screen", "Screen (light)"]]);
+        addSlider("Color variation", "jitter", 0, 100);
+      }
     };
 
     if (t === "brush") {

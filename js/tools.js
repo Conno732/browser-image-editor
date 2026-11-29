@@ -33,6 +33,9 @@ const Tools = {
     flow: 100,            // alpha of each dab; overlapping dabs build up
     spacing: 10,          // dab spacing, % of size
     pressure: "size",     // pen pressure drives: off | size | flow | both
+    depth: 0,             // paint depth: lit edge + cast shadow per stroke (0..100)
+    brushBlend: "normal", // normal | multiply (marker) | screen (light)
+    jitter: 0,            // per-stroke color variation (0..100)
     tolerance: 30,
     shape: "rectangle",   // see Tools.SHAPES
     corner: 20,           // rounded rectangle radius, % of the short side
@@ -201,8 +204,25 @@ const Tools = {
     s.rand = Brushes.rng((Math.random() * 1e9) | 0);
     s.angle = 0;
     s.tip = this.opts.tip;
+    s.color = erase || effect ? "#000000" : this._jitterColor(this.color, this.opts.jitter, s.rand);
+    if (!erase && !effect && this.opts.depth > 0) {
+      s.temp = Utils.createCanvas(s.layer.canvas.width, s.layer.canvas.height);
+    }
     this._dab(s.last, this._pressure(e));
     this._compositeBrush();
+  },
+
+  // Shift a color's hue, saturation and lightness a little (once per stroke).
+  _jitterColor(hex, amount, rand) {
+    if (!amount) return hex;
+    const n = parseInt(hex.slice(1), 16);
+    let [h, sat, l] = Utils.rgbToHsl(n >> 16 & 255, n >> 8 & 255, n & 255);
+    const k = amount / 100;
+    h = (h + (rand() - 0.5) * 60 * k + 360) % 360;
+    sat = Utils.clamp(sat + (rand() - 0.5) * 0.4 * k, 0, 1);
+    l = Utils.clamp(l + (rand() - 0.5) * 0.35 * k, 0, 1);
+    const [r, g, b] = Utils.hslToRgb(h, sat, l);
+    return Utils.rgbToHex(r, g, b);
   },
 
   _brushTo(p, e) {
@@ -232,7 +252,7 @@ const Tools = {
     const usesSize = o.pressure === "size" || o.pressure === "both";
     const usesFlow = o.pressure === "flow" || o.pressure === "both";
     const size = Math.max(1, o.size * (usesSize ? pressure : 1));
-    const color = s.erase || s.effect ? "#000000" : this.color;
+    const color = s.color;
     const tip = Brushes.tinted(s.tip, Math.floor(s.rand() * Brushes.variants(s.tip)), o.softness, color);
     const mode = Brushes.ROTATE[s.tip];
     const angle = mode === "random" ? s.rand() * Math.PI * 2
@@ -268,9 +288,46 @@ const Tools = {
     this._clipSelection(ctx, layer);
     ctx.globalAlpha = s.effect ? 1 : this.opts.opacity / 100;
     if (s.erase) ctx.globalCompositeOperation = "destination-out";
+    else if (!s.effect && this.opts.brushBlend !== "normal") ctx.globalCompositeOperation = this.opts.brushBlend;
     ctx.drawImage(src, 0, 0);
+    if (!s.erase && !s.effect && this.opts.depth > 0) this._paintDepth(ctx);
     ctx.restore();
     Editor.render();
+  },
+
+  // Make the stroke read as a layer of paint: light catches its top-left
+  // edge, its bottom-right edge is shaded, and it casts a small shadow on
+  // whatever is already there. Overlapping strokes then stack visibly.
+  _paintDepth(ctx) {
+    const s = this.state, o = this.opts, t = s.temp.getContext("2d");
+    const k = o.depth / 100;
+    const d = Math.max(1, Math.min(8, o.size * 0.06));
+    const rim = (dx, dy, color, alpha, op) => {
+      // the part of the stroke that the stroke shifted by (dx, dy) doesn't cover
+      t.globalCompositeOperation = "copy";
+      t.drawImage(s.buffer, 0, 0);
+      t.globalCompositeOperation = "destination-out";
+      t.drawImage(s.buffer, dx, dy);
+      t.globalCompositeOperation = "source-in";
+      t.fillStyle = color;
+      t.fillRect(0, 0, s.temp.width, s.temp.height);
+      ctx.globalCompositeOperation = op;
+      ctx.globalAlpha = alpha;
+      ctx.drawImage(s.temp, 0, 0);
+    };
+    rim(d, d, "#ffffff", 0.45 * k, "source-atop");   // lit top-left edge
+    rim(-d, -d, "#000000", 0.35 * k, "source-atop"); // shaded bottom-right edge
+    // cast shadow: the stroke moved down-right, minus the stroke itself
+    t.globalCompositeOperation = "copy";
+    t.drawImage(s.buffer, d * 1.5, d * 1.5);
+    t.globalCompositeOperation = "destination-out";
+    t.drawImage(s.buffer, 0, 0);
+    t.globalCompositeOperation = "source-in";
+    t.fillStyle = "#000000";
+    t.fillRect(0, 0, s.temp.width, s.temp.height);
+    ctx.globalCompositeOperation = "source-atop"; // only onto paint that's already there
+    ctx.globalAlpha = 0.4 * k;
+    ctx.drawImage(s.temp, 0, 0);
   },
 
   _startStroke(p, label) {
