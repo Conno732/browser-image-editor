@@ -613,6 +613,35 @@ window.onerror = function (msg, src, line, col) {
       await window.openFiles([file]);
       return first && Editor.doc.layers.length === 2;
     });
+    await acheck("VS Code style drops resolve to local paths", async () => {
+      const dt = (data) => { const d = new DataTransfer(); for (const [k, v] of Object.entries(data)) d.setData(k, v); return d; };
+      const winPath = String.raw`C:\pics\cat.png`;
+      const a = window.droppedRefs(dt({ "codefiles": JSON.stringify([winPath]) }));
+      const b = window.droppedRefs(dt({ "text/uri-list": "file:///c%3A/pics/dog%20one.png" }));
+      const c = window.droppedRefs(dt({ "text/uri-list": "https://file+.vscode-resource.vscode-cdn.net/c%3A/pics/x.webp?version=3" }));
+      const d = window.droppedRefs(dt({ "text/html": '<img src="https://example.com/a.png?x=1&amp;y=2">' }));
+      const e = window.droppedRefs(dt({ "text/plain": "just words" }));
+      if (a[0]?.path !== winPath) throw new Error("codefiles " + JSON.stringify(a));
+      if (b[0]?.path !== "c:/pics/dog one.png") throw new Error("file uri " + JSON.stringify(b));
+      if (c[0]?.path !== "c:/pics/x.webp") throw new Error("vscode-resource " + JSON.stringify(c));
+      if (d[0]?.url !== "https://example.com/a.png?x=1&y=2") throw new Error("html " + JSON.stringify(d));
+      return e.length === 0;
+    });
+    await acheck("dropping an image link adds it as a layer", async () => {
+      Editor.newDocument(100, 100, "#ffffff");
+      Editor.addLayer(); // no longer a fresh page, so the drop adds a layer
+      const n = Editor.doc.layers.length;
+      const url = Utils.createCanvas(5, 5).toDataURL("image/png");
+      const d = new DataTransfer(); d.setData("text/uri-list", url);
+      window.dispatchEvent(new DragEvent("drop", { dataTransfer: d, cancelable: true }));
+      for (let i = 0; i < 50 && Editor.doc.layers.length === n; i++) await new Promise(r => setTimeout(r, 20));
+      return Editor.doc.layers.length === n + 1;
+    });
+    await acheck("local-file endpoint refuses requests without the app header", async () => {
+      const res = await fetch("/__file?path=" + encodeURIComponent("C:/Windows/win.ini"));
+      const typed = await fetch("/__file?path=" + encodeURIComponent("C:/Windows/win.ini"), { headers: { "X-Pixel-Local": "1" } });
+      return res.status === 403 && typed.status === 415;
+    });
     await acheck("dropped .pxz imports and opens it", async () => {
       const file = new File([pxzBytes], "single.pxz");
       await window.openFiles([file]);

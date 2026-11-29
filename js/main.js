@@ -125,7 +125,9 @@
   // Drop overlay: shown while files are dragged over the window.
   const overlay = document.getElementById("drop-overlay");
   let dragDepth = 0;
-  const hasFiles = (e) => [...(e.dataTransfer?.types || [])].includes("Files");
+  // Files from the OS, or paths/links from apps like VS Code and other pages.
+  const DROP_TYPES = ["Files", "text/uri-list", "codefiles", "resourceurls", "text/html"];
+  const hasFiles = (e) => [...(e.dataTransfer?.types || [])].some(t => DROP_TYPES.includes(t));
   window.addEventListener("dragenter", (e) => {
     if (!hasFiles(e)) return;
     dragDepth++;
@@ -144,7 +146,73 @@
     dragDepth = 0;
     overlay.classList.remove("show");
     if (e.dataTransfer.files.length) openFiles([...e.dataTransfer.files]);
+    else openDropped(e.dataTransfer);
   });
+
+  // What a non-file drop points at: local paths (VS Code sends these, as
+  // plain paths, file:// URIs or vscode-resource URLs from its image preview)
+  // and web links (images dragged from other pages).
+  function droppedRefs(dt) {
+    const out = [];
+    const localPath = (p) => /^\/[a-z]:/i.test(p) ? p.slice(1) : p;
+    const add = (raw) => {
+      const s = String(raw || "").trim();
+      if (!s || s.startsWith("#")) return;
+      let m;
+      if (/^file:/i.test(s)) {
+        try { out.push({ path: localPath(decodeURIComponent(new URL(s).pathname)) }); } catch (err) {}
+      } else if ((m = s.match(/^https?:\/\/file\+\.vscode-resource\.vscode-cdn\.net(\/[^?#]*)/i))) {
+        out.push({ path: localPath(decodeURIComponent(m[1])) });
+      } else if (/^(https?|data|blob):/i.test(s)) {
+        out.push({ url: s });
+      } else if (/^[a-z]:[\\/]/i.test(s) || /^\\\\/.test(s)) {
+        out.push({ path: s });
+      }
+    };
+    const json = (type) => { try { return JSON.parse(dt.getData(type) || "[]"); } catch (err) { return []; } };
+    json("codefiles").forEach(add);
+    json("resourceurls").forEach(add);
+    (dt.getData("text/uri-list") || "").split(/\r?\n/).forEach(add);
+    if (!out.length) {
+      const m = (dt.getData("text/html") || "").match(/<img[^>]+src=["']([^"']+)["']/i);
+      if (m) add(m[1].replace(/&amp;/g, "&"));
+    }
+    if (!out.length) (dt.getData("text/plain") || "").split(/\r?\n/).forEach(add);
+    const seen = new Set();
+    return out.filter(r => { const k = r.path || r.url; if (seen.has(k)) return false; seen.add(k); return true; });
+  }
+
+  // Local files come through the local server (pages can't read disk paths).
+  async function fetchRef(ref) {
+    if (ref.path) {
+      const res = await fetch("/__file?path=" + encodeURIComponent(ref.path), { headers: { "X-Pixel-Local": "1" } });
+      if (!res.ok) throw new Error(res.status === 404 ? "file not found" : "the local server can't open it (" + res.status + ")");
+      return new File([await res.blob()], ref.path.split(/[\\/]/).pop(), { type: res.headers.get("Content-Type") || "" });
+    }
+    const res = await fetch(ref.url);
+    if (!res.ok) throw new Error("download failed (" + res.status + ")");
+    const blob = await res.blob();
+    const name = decodeURIComponent(new URL(ref.url, location.href).pathname.split("/").pop() || "image");
+    return new File([blob], name, { type: blob.type });
+  }
+
+  async function openDropped(dt) {
+    const refs = droppedRefs(dt);
+    if (!refs.length) {
+      UI.setHint("Nothing to open in that drop (types: " + [...dt.types].join(", ") + ").");
+      return;
+    }
+    const files = [];
+    for (const ref of refs) {
+      try {
+        files.push(await fetchRef(ref));
+      } catch (err) {
+        UI.setHint(`Couldn't open ${ref.path || ref.url}: ${err.message}`);
+      }
+    }
+    if (files.length) await openFiles(files);
+  }
+  window.droppedRefs = droppedRefs; // for tests
 
   document.addEventListener("paste", (e) => {
     const items = [...(e.clipboardData?.items || [])];
