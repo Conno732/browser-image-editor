@@ -28,7 +28,11 @@ const Tools = {
   opts: {
     size: 24,
     opacity: 100,
-    softness: 0,
+    softness: 0,          // round tip only
+    tip: "round",         // see Brushes.TIPS
+    flow: 100,            // alpha of each dab; overlapping dabs build up
+    spacing: 10,          // dab spacing, % of size
+    pressure: "size",     // pen pressure drives: off | size | flow | both
     tolerance: 30,
     shape: "rectangle",   // rectangle | ellipse | line
     shapeMode: "fill",    // fill | outline
@@ -96,35 +100,84 @@ const Tools = {
     ctx.clip();
   },
 
-  // Redraw the whole stroke each move over a snapshot so opacity stays
-  // uniform (no darkening where segments overlap).
-  _redrawStroke(erase) {
+  // ---- stamp brush (brush and eraser) ------------------------------------------
+  // Dabs of the tip are stamped into a stroke buffer at the flow alpha, so
+  // they build up where they overlap; the buffer is composited over the
+  // layer's snapshot at the stroke opacity (the most one stroke can lay down).
+
+  _pressure(e) {
+    return e && e.pointerType === "pen" && e.pressure > 0 ? e.pressure : 1;
+  },
+
+  _beginBrush(p, e, erase) {
+    if (!this._startStroke(p, erase ? "Eraser" : "Brush")) return;
     const s = this.state;
-    const layer = s.layer;
-    const ctx = layer.ctx;
+    s.erase = erase;
+    s.buffer = Utils.createCanvas(s.layer.canvas.width, s.layer.canvas.height);
+    s.bctx = s.buffer.getContext("2d");
+    s.last = s.points[0];
+    s.carry = 0;
+    s.rand = Brushes.rng((Math.random() * 1e9) | 0);
+    s.angle = 0;
+    s.tip = this.opts.tip;
+    this._dab(s.last, this._pressure(e));
+    this._compositeBrush();
+  },
+
+  _brushTo(p, e) {
+    const s = this.state;
+    if (!s.painting || !s.buffer) return;
+    const cur = this._local(p, s.layer);
+    const dx = cur.x - s.last.x, dy = cur.y - s.last.y;
+    const dist = Math.hypot(dx, dy);
+    if (dist < 0.01) return;
+    if (dist > 0.5) s.angle = Math.atan2(dy, dx);
+    const pressure = this._pressure(e);
+    const usesSize = this.opts.pressure === "size" || this.opts.pressure === "both";
+    const size = Math.max(1, this.opts.size * (usesSize ? pressure : 1));
+    const step = Math.max(0.5, size * this.opts.spacing / 100);
+    let t = step - s.carry;
+    while (t <= dist) {
+      this._dab({ x: s.last.x + dx * t / dist, y: s.last.y + dy * t / dist }, pressure);
+      t += step;
+    }
+    s.carry = dist - (t - step);
+    s.last = cur;
+    this._compositeBrush();
+  },
+
+  _dab(pt, pressure) {
+    const s = this.state, o = this.opts;
+    const usesSize = o.pressure === "size" || o.pressure === "both";
+    const usesFlow = o.pressure === "flow" || o.pressure === "both";
+    const size = Math.max(1, o.size * (usesSize ? pressure : 1));
+    const color = s.erase ? "#000000" : this.color;
+    const tip = Brushes.tinted(s.tip, Math.floor(s.rand() * Brushes.variants(s.tip)), o.softness, color);
+    const mode = Brushes.ROTATE[s.tip];
+    const angle = mode === "random" ? s.rand() * Math.PI * 2
+      : mode === "direction" ? s.angle + (s.rand() - 0.5) * 0.25 : 0;
+    const ctx = s.bctx;
+    ctx.globalAlpha = Math.max(0.01, o.flow / 100 * (usesFlow ? pressure : 1));
+    if (angle) {
+      ctx.save();
+      ctx.translate(pt.x, pt.y);
+      ctx.rotate(angle);
+      ctx.drawImage(tip, -size / 2, -size / 2, size, size);
+      ctx.restore();
+    } else {
+      ctx.drawImage(tip, pt.x - size / 2, pt.y - size / 2, size, size);
+    }
+  },
+
+  _compositeBrush() {
+    const s = this.state, layer = s.layer, ctx = layer.ctx;
     ctx.save();
     ctx.clearRect(0, 0, layer.canvas.width, layer.canvas.height);
     ctx.drawImage(s.snapshot, 0, 0);
     this._clipSelection(ctx, layer);
     ctx.globalAlpha = this.opts.opacity / 100;
-    ctx.lineCap = "round";
-    ctx.lineJoin = "round";
-    ctx.lineWidth = this.opts.size;
-    if (this.opts.softness > 0) {
-      ctx.filter = `blur(${(this.opts.size * this.opts.softness / 200).toFixed(1)}px)`;
-    }
-    if (erase) {
-      ctx.globalCompositeOperation = "destination-out";
-      ctx.strokeStyle = "#000";
-    } else {
-      ctx.strokeStyle = this.color;
-    }
-    const pts = s.points;
-    ctx.beginPath();
-    ctx.moveTo(pts[0].x, pts[0].y);
-    if (pts.length === 1) ctx.lineTo(pts[0].x + 0.01, pts[0].y);
-    else for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
-    ctx.stroke();
+    if (s.erase) ctx.globalCompositeOperation = "destination-out";
+    ctx.drawImage(s.buffer, 0, 0);
     ctx.restore();
     Editor.render();
   },
@@ -244,17 +297,9 @@ const Tools = {
     },
 
     brush: {
-      hint: "Paint on the active layer. [ and ] change size.",
-      down(p) {
-        if (!Tools._startStroke(p, "Brush")) return;
-        Tools._redrawStroke(false);
-      },
-      move(p) {
-        const s = Tools.state;
-        if (!s.painting) return;
-        s.points.push(Tools._local(p, s.layer));
-        Tools._redrawStroke(false);
-      },
+      hint: "Paint on the active layer. [ and ] change size. Lower Flow to build color up.",
+      down(p, e) { Tools._beginBrush(p, e, false); },
+      move(p, e) { Tools._brushTo(p, e); },
       up() {
         if (Tools.state.painting) UI.refreshLayers();
         Tools.state = {};
@@ -263,16 +308,8 @@ const Tools = {
 
     eraser: {
       hint: "Erase on the active layer.",
-      down(p) {
-        if (!Tools._startStroke(p, "Eraser")) return;
-        Tools._redrawStroke(true);
-      },
-      move(p) {
-        const s = Tools.state;
-        if (!s.painting) return;
-        s.points.push(Tools._local(p, s.layer));
-        Tools._redrawStroke(true);
-      },
+      down(p, e) { Tools._beginBrush(p, e, true); },
+      move(p, e) { Tools._brushTo(p, e); },
       up() {
         if (Tools.state.painting) UI.refreshLayers();
         Tools.state = {};

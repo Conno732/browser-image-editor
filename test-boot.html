@@ -67,6 +67,7 @@ window.onerror = function (msg, src, line, col) {
 <script src="js/filters.js"></script>
 <script src="js/editor.js"></script>
 <script src="js/storage.js"></script>
+<script src="js/brushes.js"></script>
 <script src="js/tools.js"></script>
 <script src="js/transform.js"></script>
 <script src="js/pxz.js"></script>
@@ -313,6 +314,83 @@ window.onerror = function (msg, src, line, col) {
     Tools.set("eyedropper");
     Tools.down({ x: 1, y: 1 }, {});
     return Colors.palette[0] === "#123456" && Tools.color === "#123456";
+  });
+
+  // Brush engine: paint on a fresh transparent layer and read alpha back.
+  const paint = (tool, pts, e) => {
+    Tools.set(tool);
+    Tools.down(pts[0], e || {});
+    for (const q of pts.slice(1)) Tools.move(q, e || {});
+    Tools.up(pts[pts.length - 1], e || {});
+  };
+  const alphaIn = (x, y) => Editor.activeLayer().ctx.getImageData(x, y, 1, 1).data[3];
+  const brushReset = () => {
+    Editor.newDocument(300, 200, "transparent");
+    Object.assign(Tools.opts, { tip: "round", size: 30, opacity: 100, flow: 100, spacing: 10, softness: 0, pressure: "size" });
+    Tools.color = "#000000";
+  };
+  check("brush: low flow builds up where dabs overlap", () => {
+    brushReset();
+    Tools.opts.flow = 10; Tools.opts.spacing = 100; // dabs exactly one size apart
+    paint("brush", [{ x: 50, y: 100 }]);
+    const one = alphaIn(50, 100);
+    Tools.opts.spacing = 5;
+    paint("brush", [{ x: 150, y: 100 }, { x: 160, y: 100 }]);
+    const many = alphaIn(155, 100);
+    if (!(one > 15 && one < 40 && many > one * 3)) throw new Error(`one=${one} many=${many}`);
+    return true;
+  });
+  check("brush: opacity caps a single stroke", () => {
+    brushReset();
+    Tools.opts.opacity = 50;
+    paint("brush", [{ x: 50, y: 100 }, { x: 150, y: 100 }, { x: 50, y: 100 }, { x: 150, y: 100 }]);
+    const a = alphaIn(100, 100);
+    if (!(a >= 120 && a <= 135)) throw new Error("alpha=" + a);
+    return true;
+  });
+  check("brush: textured tips leave gaps that fill in with more passes", () => {
+    brushReset();
+    Object.assign(Tools.opts, { tip: "chalk", size: 60, flow: 60, spacing: 25 });
+    paint("brush", [{ x: 40, y: 100 }, { x: 260, y: 100 }]);
+    const row = Editor.activeLayer().ctx.getImageData(40, 90, 220, 20).data;
+    let clear = 0, solid = 0;
+    for (let i = 3; i < row.length; i += 4) { if (row[i] < 20) clear++; if (row[i] > 120) solid++; }
+    for (let k = 0; k < 4; k++) paint("brush", [{ x: 40, y: 100 }, { x: 260, y: 100 }]);
+    const row2 = Editor.activeLayer().ctx.getImageData(40, 90, 220, 20).data;
+    let clear2 = 0;
+    for (let i = 3; i < row2.length; i += 4) if (row2[i] < 20) clear2++;
+    if (!(clear > 100 && solid > 100 && clear2 < clear)) throw new Error(`clear=${clear} solid=${solid} clear2=${clear2}`);
+    return true;
+  });
+  check("brush: every tip paints", () => {
+    for (const [tip] of Brushes.TIPS) {
+      brushReset();
+      Object.assign(Tools.opts, { tip, size: 40, flow: 100 });
+      paint("brush", [{ x: 60, y: 100 }, { x: 240, y: 100 }]);
+      const d = Editor.activeLayer().ctx.getImageData(60, 80, 180, 40).data;
+      let painted = 0;
+      for (let i = 3; i < d.length; i += 4) if (d[i] > 0) painted++;
+      if (painted < 400) throw new Error(tip + " painted " + painted);
+    }
+    return true;
+  });
+  check("brush: pen pressure scales size", () => {
+    brushReset();
+    Tools.opts.size = 40;
+    paint("brush", [{ x: 50, y: 50 }, { x: 250, y: 50 }], { pointerType: "pen", pressure: 0.25 });
+    paint("brush", [{ x: 50, y: 150 }, { x: 250, y: 150 }], { pointerType: "pen", pressure: 1 });
+    return alphaIn(150, 50 + 12) === 0 && alphaIn(150, 150 + 12) > 200 && alphaIn(150, 50) > 200;
+  });
+  check("eraser uses the same tips and flow", () => {
+    brushReset();
+    const l = Editor.activeLayer(); l.ctx.fillStyle = "#f00"; l.ctx.fillRect(0, 0, 300, 200);
+    Object.assign(Tools.opts, { flow: 100, opacity: 100 });
+    paint("eraser", [{ x: 50, y: 100 }, { x: 250, y: 100 }]);
+    const gone = alphaIn(150, 100);
+    Tools.opts.opacity = 50;
+    paint("eraser", [{ x: 50, y: 30 }, { x: 250, y: 30 }]);
+    const half = alphaIn(150, 30);
+    return gone === 0 && half > 115 && half < 140;
   });
 
   // Fresh document for the transform checks: a 100x50 red block at (100, 100).

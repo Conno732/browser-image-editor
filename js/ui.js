@@ -359,15 +359,25 @@ const UI = {
       return btn;
     };
 
+    const addBrushOptions = () => {
+      addSelect("Tip", "tip", Brushes.TIPS);
+      bar.lastChild.querySelector("select").addEventListener("change", () => {
+        Tools.opts.spacing = Brushes.SPACING[Tools.opts.tip] || 10;
+        UI.renderToolOptions();
+      });
+      addSlider("Size", "size", 1, 300);
+      addSlider("Opacity", "opacity", 1, 100);
+      addSlider("Flow", "flow", 1, 100);
+      if (Tools.opts.tip === "round") addSlider("Softness", "softness", 0, 100);
+      addSlider("Spacing", "spacing", 1, 100);
+      addSelect("Pen pressure", "pressure", [["size", "Size"], ["flow", "Flow"], ["both", "Size + flow"], ["off", "Off"]]);
+    };
+
     if (t === "brush") {
       addColor();
-      addSlider("Size", "size", 1, 300);
-      addSlider("Opacity", "opacity", 1, 100);
-      addSlider("Softness", "softness", 0, 100);
+      addBrushOptions();
     } else if (t === "eraser") {
-      addSlider("Size", "size", 1, 300);
-      addSlider("Opacity", "opacity", 1, 100);
-      addSlider("Softness", "softness", 0, 100);
+      addBrushOptions();
     } else if (t === "fill") {
       addColor();
       addSlider("Tolerance", "tolerance", 0, 255);
