@@ -92,27 +92,54 @@
 
   // ---- file open ------------------------------------------------------------------
 
+  // Pixlr documents and backups are imported into the gallery. Images open
+  // as a new document when the current one is a fresh blank page, otherwise
+  // they are added as layers.
   async function openFiles(files) {
+    const projects = files.filter(f => /\.(pxz|zip)$/i.test(f.name));
+    if (projects.length) await UI.importProjects(projects);
     for (const file of files) {
       if (!file.type.startsWith("image/")) continue;
       try {
         const img = await Utils.loadImageFromFile(file);
         const name = file.name.replace(/\.[^.]+$/, "");
-        Editor.addImageAsLayer(img, name);
+        if (Editor.isPristine()) Editor.fromImage(img, name);
+        else Editor.addImageAsLayer(img, name);
+        const dlg = document.querySelector("dialog[open]");
+        if (dlg && dlg.id === "dlg-projects") dlg.close();
       } catch (err) {
         UI.setHint("Could not open " + file.name);
       }
     }
   }
+  window.openFiles = openFiles; // for tests
 
   document.getElementById("file-input").addEventListener("change", (e) => {
     openFiles([...e.target.files]);
     e.target.value = "";
   });
 
+  // Drop overlay: shown while files are dragged over the window.
+  const overlay = document.getElementById("drop-overlay");
+  let dragDepth = 0;
+  const hasFiles = (e) => [...(e.dataTransfer?.types || [])].includes("Files");
+  window.addEventListener("dragenter", (e) => {
+    if (!hasFiles(e)) return;
+    dragDepth++;
+    overlay.querySelector("span").textContent = Editor.isPristine() || !Editor.doc
+      ? "Drop to open" : "Drop to add as a layer";
+    overlay.classList.add("show");
+  });
+  window.addEventListener("dragleave", (e) => {
+    if (!hasFiles(e)) return;
+    dragDepth = Math.max(0, dragDepth - 1);
+    if (!dragDepth) overlay.classList.remove("show");
+  });
   window.addEventListener("dragover", (e) => e.preventDefault());
   window.addEventListener("drop", (e) => {
     e.preventDefault();
+    dragDepth = 0;
+    overlay.classList.remove("show");
     if (e.dataTransfer.files.length) openFiles([...e.dataTransfer.files]);
   });
 
@@ -159,6 +186,7 @@
         "n": () => UI.show("dlg-new"),
         "o": () => document.getElementById("file-input").click(),
         "s": () => e.shiftKey ? UI.show("dlg-save") : UI.saveProject(),
+        "g": () => UI.openGallery(),
         "p": () => Editor.print(),
         "x": () => Editor.copySelection(true),
         "c": () => Editor.copySelection(false),
@@ -276,4 +304,9 @@
   });
 
   UI.setHint("Drop an image anywhere, paste from clipboard, or just start painting.");
+
+  // Like a start screen: show the gallery when there is saved work.
+  if (!window.__noGallery) {
+    Storage.names().then(names => { if (names.size) UI.openGallery(); }).catch(() => {});
+  }
 })();

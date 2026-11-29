@@ -32,6 +32,7 @@
         <option value="overlay">Overlay</option>
         <option value="darken">Darken</option>
         <option value="lighten">Lighten</option>
+        <option value="lighter">Lighter (add)</option>
         <option value="color-dodge">Color Dodge</option>
         <option value="color-burn">Color Burn</option>
         <option value="hard-light">Hard Light</option>
@@ -73,7 +74,7 @@
   </span>
 </footer>
 
-<input type="file" id="file-input" accept="image/*" multiple hidden>
+<input type="file" id="file-input" accept="image/*,.pxz,.zip" multiple hidden>
 
 <!-- New document -->
 <dialog id="dlg-new">
@@ -193,15 +194,24 @@
 </dialog>
 
 <!-- Projects -->
-<dialog id="dlg-projects">
-  <h3>Projects</h3>
-  <div class="dlg-body">
-    <div id="projects-list"></div>
-  </div>
-  <menu>
+<dialog id="dlg-projects" class="gallery">
+  <div class="gallery-head">
+    <h3>Gallery</h3>
+    <input id="gallery-search" type="search" placeholder="Search" autocomplete="off">
+    <span class="spacer"></span>
+    <button type="button" id="gallery-new" class="primary">New image</button>
+    <button type="button" id="gallery-open">Open image…</button>
+    <button type="button" id="gallery-import">Import Pixlr files…</button>
     <button type="button" class="dlg-cancel">Close</button>
-  </menu>
+  </div>
+  <div id="projects-list" class="gallery-grid"></div>
+  <div class="gallery-foot">
+    <span class="gallery-status"></span>
+    <span class="note">Drop images, .pxz files or a Pixlr backup .zip anywhere to open or import them.</span>
+  </div>
 </dialog>
+<input type="file" id="import-input" accept=".pxz,.zip" multiple hidden>
+<div id="drop-overlay"><span>Drop to open</span></div>
 
 <!-- Parametric filter -->
 <dialog id="dlg-filter">
@@ -230,6 +240,8 @@
       <tr><td>Del</td><td>Clear selection, or delete the layer when nothing is selected</td></tr>
       <tr><td>Ctrl+E / O / S / P</td><td>New / Open / Save / Print</td></tr>
       <tr><td>Ctrl+Shift+S / Ctrl+Shift+E</td><td>Save as / Export</td></tr>
+      <tr><td>Ctrl+G</td><td>Gallery of saved projects</td></tr>
+      <tr><td>Drag and drop</td><td>Images open or add as a layer; .pxz and Pixlr backup .zip files import into the gallery</td></tr>
       <tr><td>Ctrl+R</td><td>Free transform (Enter applies, Esc cancels, Shift snaps)</td></tr>
       <tr><td>Ctrl+4 / 5</td><td>Bring layer forward / send backward</td></tr>
       <tr><td>Ctrl+6 / 7 / 8</td><td>Merge down / Merge visible / Flatten</td></tr>
@@ -254,6 +266,7 @@
 <script src="js/storage.js"></script>
 <script src="js/tools.js"></script>
 <script src="js/transform.js"></script>
+<script src="js/pxz.js"></script>
 <script src="js/ui.js"></script>
 <script src="js/main.js"></script>
 </body>

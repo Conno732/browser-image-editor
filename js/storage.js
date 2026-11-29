@@ -1,31 +1,81 @@
 "use strict";
 
-// Local persistence via IndexedDB. Layer bitmaps are stored as PNG data URLs.
-// Nothing ever leaves the browser.
+// Local persistence via IndexedDB. Nothing ever leaves the browser.
+//   projects: full records, layer bitmaps as data URLs, keyed by name
+//   meta:     name, size, layer count, date and a small thumbnail per project,
+//             so the gallery can list everything without loading the layers
 const Storage = {
   DB_NAME: "pixel-editor",
   STORE: "projects",
+  META: "meta",
+  THUMB: 320,
   _db: null,
 
   open() {
     if (this._db) return Promise.resolve(this._db);
     return new Promise((resolve, reject) => {
-      const req = indexedDB.open(this.DB_NAME, 1);
-      req.onupgradeneeded = () => {
-        req.result.createObjectStore(this.STORE, { keyPath: "name" });
+      const req = indexedDB.open(this.DB_NAME, 2);
+      req.onupgradeneeded = (e) => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains(this.STORE)) db.createObjectStore(this.STORE, { keyPath: "name" });
+        if (e.oldVersion < 2) {
+          // Index projects saved before the gallery existed; their thumbnails
+          // are drawn the first time the gallery shows them.
+          const meta = db.createObjectStore(this.META, { keyPath: "name" });
+          req.transaction.objectStore(this.STORE).openCursor().onsuccess = (ev) => {
+            const cur = ev.target.result;
+            if (!cur) return;
+            meta.put(this._metaOf(cur.value, null));
+            cur.continue();
+          };
+        }
       };
       req.onsuccess = () => { this._db = req.result; resolve(this._db); };
       req.onerror = () => reject(req.error);
     });
   },
 
-  _tx(mode) {
-    return this._db.transaction(this.STORE, mode).objectStore(this.STORE);
+  _metaOf(record, thumb) {
+    return {
+      name: record.name, width: record.width, height: record.height,
+      layerCount: record.layers.length, updated: record.updated, thumb,
+    };
+  },
+
+  _req(req) {
+    return new Promise((resolve, reject) => {
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+  },
+
+  _done(tx) {
+    return new Promise((resolve, reject) => {
+      tx.oncomplete = () => resolve();
+      tx.onerror = tx.onabort = () => reject(tx.error);
+    });
+  },
+
+  // Write a full record and its gallery entry together.
+  async putRecord(record, thumb) {
+    await this.open();
+    const tx = this._db.transaction([this.STORE, this.META], "readwrite");
+    tx.objectStore(this.STORE).put(record);
+    tx.objectStore(this.META).put(this._metaOf(record, thumb));
+    return this._done(tx);
+  },
+
+  thumbnailOf(canvas) {
+    const k = Math.min(1, this.THUMB / Math.max(canvas.width, canvas.height));
+    const t = Utils.createCanvas(Math.max(1, Math.round(canvas.width * k)), Math.max(1, Math.round(canvas.height * k)));
+    const ctx = t.getContext("2d");
+    ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(canvas, 0, 0, t.width, t.height);
+    return t.toDataURL("image/webp", 0.82);
   },
 
   async save(name) {
     if (!Editor.doc) return;
-    await this.open();
     const doc = Editor.doc;
     const record = {
       name,
@@ -42,54 +92,78 @@ const Storage = {
         data: l.canvas.toDataURL("image/png"),
       })),
     };
-    return new Promise((resolve, reject) => {
-      const req = this._tx("readwrite").put(record);
-      req.onsuccess = () => resolve();
-      req.onerror = () => reject(req.error);
-    });
+    return this.putRecord(record, this.thumbnailOf(Editor.flattenToCanvas()));
   },
 
+  // Gallery entries, newest first. Entries without a thumbnail get one drawn
+  // from their layers and stored.
   async list() {
     await this.open();
-    return new Promise((resolve, reject) => {
-      const req = this._tx("readonly").getAll();
-      req.onsuccess = () => {
-        const rows = req.result.map(r => ({
-          name: r.name, width: r.width, height: r.height,
-          layerCount: r.layers.length, updated: r.updated,
-        }));
-        rows.sort((a, b) => b.updated - a.updated);
-        resolve(rows);
-      };
-      req.onerror = () => reject(req.error);
-    });
+    const rows = await this._req(this._db.transaction(this.META, "readonly").objectStore(this.META).getAll());
+    for (const row of rows) {
+      if (row.thumb) continue;
+      try {
+        const record = await this._get(row.name);
+        if (!record) continue;
+        row.thumb = this.thumbnailOf(await this._composite(record));
+        const tx = this._db.transaction(this.META, "readwrite");
+        tx.objectStore(this.META).put(row);
+        await this._done(tx);
+      } catch (err) {
+        // leave it without a preview
+      }
+    }
+    rows.sort((a, b) => b.updated - a.updated);
+    return rows;
   },
 
-  async load(name) {
+  async names() {
     await this.open();
-    const record = await new Promise((resolve, reject) => {
-      const req = this._tx("readonly").get(name);
-      req.onsuccess = () => resolve(req.result);
-      req.onerror = () => reject(req.error);
-    });
-    if (!record) throw new Error("Project not found: " + name);
+    return new Set(await this._req(this._db.transaction(this.META, "readonly").objectStore(this.META).getAllKeys()));
+  },
 
+  _get(name) {
+    return this._req(this._db.transaction(this.STORE, "readonly").objectStore(this.STORE).get(name));
+  },
+
+  async _loadLayers(record) {
     const layers = [];
     for (const meta of record.layers) {
       const img = await Utils.loadImageFromDataURL(meta.data);
-      const canvas = Utils.createCanvas(img.width, img.height);
-      canvas.getContext("2d").drawImage(img, 0, 0);
+      const canvas = Utils.createCanvas(img.naturalWidth || img.width, img.naturalHeight || img.height);
+      const ctx = canvas.getContext("2d", { willReadFrequently: true });
+      ctx.drawImage(img, 0, 0);
       layers.push({
         id: Utils.uid(),
         name: meta.name,
         canvas,
-        ctx: canvas.getContext("2d", { willReadFrequently: true }),
+        ctx,
         x: meta.x, y: meta.y,
         visible: meta.visible,
         opacity: meta.opacity,
         blend: meta.blend,
       });
     }
+    return layers;
+  },
+
+  async _composite(record) {
+    const c = Utils.createCanvas(record.width, record.height);
+    const ctx = c.getContext("2d");
+    for (const l of await this._loadLayers(record)) {
+      if (!l.visible) continue;
+      ctx.globalAlpha = l.opacity;
+      ctx.globalCompositeOperation = l.blend;
+      ctx.drawImage(l.canvas, l.x, l.y);
+    }
+    return c;
+  },
+
+  async load(name) {
+    await this.open();
+    const record = await this._get(name);
+    if (!record) throw new Error("Project not found: " + name);
+    const layers = await this._loadLayers(record);
     Editor.doc = {
       width: record.width,
       height: record.height,
@@ -105,10 +179,9 @@ const Storage = {
 
   async remove(name) {
     await this.open();
-    return new Promise((resolve, reject) => {
-      const req = this._tx("readwrite").delete(name);
-      req.onsuccess = () => resolve();
-      req.onerror = () => reject(req.error);
-    });
+    const tx = this._db.transaction([this.STORE, this.META], "readwrite");
+    tx.objectStore(this.STORE).delete(name);
+    tx.objectStore(this.META).delete(name);
+    return this._done(tx);
   },
 };

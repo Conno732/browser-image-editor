@@ -56,6 +56,7 @@ const History = {
   record(label) {
     if (!Editor.doc) return;
     Transform.apply(); // any other edit bakes a pending transform first
+    Editor.doc.pristine = false;
     this.undoStack.push(this.snapshot());
     if (this.undoStack.length > this.max) this.undoStack.shift();
     this.redoStack.length = 0;

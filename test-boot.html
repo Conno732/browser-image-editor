@@ -6,6 +6,7 @@
 <link rel="stylesheet" href="css/style.css">
 <script>
 window.__errors = [];
+window.__noGallery = true;
 window.onerror = function (msg, src, line, col) {
   window.__errors.push(msg + " @ " + src + ":" + line + ":" + col);
   return false;
@@ -52,7 +53,11 @@ window.onerror = function (msg, src, line, col) {
   <label id="export-quality-row"><input id="export-quality" type="range"><span id="export-quality-val"></span></label>
   <button class="dlg-cancel"></button><button id="export-ok"></button></dialog>
 <dialog id="dlg-save"><input id="save-name"><button class="dlg-cancel"></button><button id="save-ok"></button></dialog>
-<dialog id="dlg-projects"><div id="projects-list"></div><button class="dlg-cancel"></button></dialog>
+<dialog id="dlg-projects"><input id="gallery-search"><button id="gallery-new"></button><button id="gallery-open"></button>
+  <button id="gallery-import"></button><div id="projects-list"></div><span class="gallery-status"></span>
+  <button class="dlg-cancel"></button></dialog>
+<input type="file" id="import-input" hidden>
+<div id="drop-overlay"><span></span></div>
 <dialog id="dlg-filter"><h3 id="filter-title"></h3><div id="filter-params"></div>
   <button id="filter-cancel"></button><button id="filter-ok"></button></dialog>
 <dialog id="dlg-about"><button class="dlg-cancel"></button></dialog>
@@ -64,6 +69,7 @@ window.onerror = function (msg, src, line, col) {
 <script src="js/storage.js"></script>
 <script src="js/tools.js"></script>
 <script src="js/transform.js"></script>
+<script src="js/pxz.js"></script>
 <script src="js/ui.js"></script>
 <script src="js/main.js"></script>
 <script>
@@ -384,10 +390,136 @@ window.onerror = function (msg, src, line, col) {
     return true;
   });
 
+  // ---- async: Pixlr import, gallery storage, drop routing ----------------------
+
+  // Build an uncompressed zip (CRC left at 0; the reader doesn't check it).
+  const makeZip = (files) => {
+    const enc = new TextEncoder();
+    const parts = [], central = [];
+    let offset = 0;
+    for (const [name, data] of files) {
+      const n = enc.encode(name), d = data instanceof Uint8Array ? data : enc.encode(data);
+      const h = new DataView(new ArrayBuffer(30));
+      h.setUint32(0, 0x04034b50, true); h.setUint32(18, d.length, true); h.setUint32(22, d.length, true);
+      h.setUint16(26, n.length, true);
+      parts.push(new Uint8Array(h.buffer), n, d);
+      const c = new DataView(new ArrayBuffer(46));
+      c.setUint32(0, 0x02014b50, true); c.setUint32(20, d.length, true); c.setUint32(24, d.length, true);
+      c.setUint16(28, n.length, true); c.setUint32(42, offset, true);
+      central.push(new Uint8Array(c.buffer), n);
+      offset += 30 + n.length + d.length;
+    }
+    const size = central.reduce((a, b) => a + b.length, 0);
+    const e = new DataView(new ArrayBuffer(22));
+    e.setUint32(0, 0x06054b50, true); e.setUint16(8, files.length, true); e.setUint16(10, files.length, true);
+    e.setUint32(12, size, true); e.setUint32(16, offset, true);
+    return new Blob([...parts, ...central, new Uint8Array(e.buffer)]);
+  };
+  const pngBytes = async (w, h, color) => {
+    const c = Utils.createCanvas(w, h);
+    const x = c.getContext("2d"); x.fillStyle = color; x.fillRect(0, 0, w, h);
+    return Uint8Array.from(atob(c.toDataURL("image/png").split(",")[1]), ch => ch.charCodeAt(0));
+  };
+  // Results are written after every step, so a hang shows where it stopped.
   const div = document.createElement("div");
   div.id = "test-results";
-  div.textContent = "ERRORS:[" + window.__errors.join(" | ") + "] " + results.join(" ;; ");
   document.body.appendChild(div);
+  const write = (tail) => {
+    div.textContent = "ERRORS:[" + window.__errors.join(" | ") + "] " + results.join(" ;; ") + (tail || "");
+  };
+  write(" ;; SETUP start");
+  window.addEventListener("unhandledrejection", (e) => window.__errors.push("unhandled: " + (e.reason && e.reason.message)));
+  const acheck = async (name, fn) => {
+    write(" ;; RUNNING " + name);
+    try {
+      const v = await fn();
+      results.push((v === false ? "FAIL " : "PASS ") + name);
+    } catch (err) {
+      results.push("FAIL " + name + " — " + err.message);
+    }
+    write();
+  };
+
+  (async () => {
+    const manifest = {
+      id: "t", name: "Imported doc", type: "document", unit: "pixel", width: 200, height: 100,
+      stack: [
+        { name: "Background", type: "image", rect: { x: 0, y: 0, w: 200, h: 100, r: 0 }, opacity: 1,
+          locked: true, visible: true, link: "", content: "bg.png" },
+        { name: "Blue", type: "image", rect: { x: 150, y: 50, w: 100, h: 100, r: 0 }, opacity: 0.5,
+          locked: false, visible: false, link: "", content: "blue.png", blendmode: "multiply" },
+        { name: "Hello", type: "text", rect: { x: 10, y: 10, w: 180, h: 50, r: 0 }, opacity: 1,
+          locked: false, visible: true, link: "", content: "Hello",
+          format: { size: 40, align: "center", font: { name: "Arial", content: "arial.woff" },
+                    fill: { type: "color", value: "#00ff00" } } },
+      ],
+    };
+    const pxz = makeZip([
+      ["manifest.json", JSON.stringify(manifest)],
+      ["bg.png", await pngBytes(200, 100, "#ff0000")],
+      ["blue.png", await pngBytes(100, 100, "#0000ff")],
+    ]);
+    write(" ;; SETUP zip built");
+    const pxzBytes = new Uint8Array(await pxz.arrayBuffer());
+    for (const n of await Storage.names()) await Storage.remove(n);
+    write(" ;; SETUP storage clear");
+
+    await acheck("pxz converts layers, blend, opacity, visibility, text", async () => {
+      const { record } = await Pxz.toRecord(await pxz.arrayBuffer(), "x");
+      const [bg, blue, text] = record.layers;
+      return record.name === "Imported doc" && record.width === 200 && record.layers.length === 3 &&
+        blue.x === 150 && blue.blend === "multiply" && blue.opacity === 0.5 && blue.visible === false &&
+        text.name === "Hello" && text.data.startsWith("data:image/png") && bg.data.startsWith("data:image/png");
+    });
+    await acheck("backup zip of two same-named pxz imports both with unique names", async () => {
+      const backup = new File([makeZip([["Untitled.pxz", pxzBytes], ["Untitled.pxz", pxzBytes]])], "backup.zip");
+      const r = await Pxz.importFiles([backup]);
+      const names = await Storage.names();
+      return r.imported.length === 2 && names.has("Imported doc") && names.has("Imported doc (2)");
+    });
+    await acheck("gallery lists imports with generated thumbnails", async () => {
+      const rows = await Storage.list();
+      return rows.length === 2 && rows.every(r => r.thumb && r.thumb.startsWith("data:image/") && r.layerCount === 3);
+    });
+    await acheck("imported project loads with pixels in place", async () => {
+      await Storage.load("Imported doc");
+      const flat = Editor.flattenToCanvas().getContext("2d");
+      const red = flat.getImageData(5, 95, 1, 1).data;
+      const textPx = Editor.doc.layers[2].ctx.getImageData(0, 0, 180, 50).data;
+      let green = 0;
+      for (let i = 0; i < textPx.length; i += 4) if (textPx[i + 1] > 200 && textPx[i] < 60 && textPx[i + 3] > 200) green++;
+      return Editor.doc.width === 200 && red[0] === 255 && red[2] === 0 && green > 50 &&
+        Editor.doc.layers[1].visible === false;
+    });
+    await acheck("saved project gets a gallery thumbnail", async () => {
+      await Storage.save("Saved one");
+      const row = (await Storage.list()).find(r => r.name === "Saved one");
+      return row && row.thumb.startsWith("data:image/webp") && row.layerCount === 3;
+    });
+    await acheck("gallery renders a card per project and deletes", async () => {
+      await UI.openGallery();
+      const cards = document.querySelectorAll("#projects-list .gallery-card").length;
+      await Storage.remove("Saved one");
+      const left = (await Storage.names()).size;
+      document.getElementById("dlg-projects").close();
+      return cards === 3 && left === 2;
+    });
+    await acheck("dropped image replaces a fresh document, then adds as a layer", async () => {
+      Editor.newDocument(300, 300, "#ffffff");
+      const file = new File([await pngBytes(64, 32, "#123456")], "drop.png", { type: "image/png" });
+      await window.openFiles([file]);
+      const first = Editor.doc.width === 64 && Editor.doc.height === 32 && Editor.doc.layers.length === 1;
+      await window.openFiles([file]);
+      return first && Editor.doc.layers.length === 2;
+    });
+    await acheck("dropped .pxz imports and opens it", async () => {
+      const file = new File([pxzBytes], "single.pxz");
+      await window.openFiles([file]);
+      return Editor.projectName === "Imported doc (3)" && Editor.doc.layers.length === 3;
+    });
+    for (const n of await Storage.names()) await Storage.remove(n);
+    write(" ;; DONE");
+  })().catch(err => { results.push("FAIL async setup — " + err.message); write(); });
 })();
 </script>
 </body>

@@ -210,6 +210,7 @@ dialog {
   border-radius: 10px;
   padding: 18px;
   min-width: 320px;
+  margin: auto; /* the global reset removes the browser's centering */
   box-shadow: 0 20px 60px rgba(0,0,0,.6);
 }
 dialog::backdrop { background: rgba(0,0,0,.55); }
@@ -254,24 +255,74 @@ dialog menu button.primary:hover { filter: brightness(1.1); }
 #shortcuts td { padding: 3px 14px 3px 0; }
 #shortcuts td:first-child { color: var(--accent); white-space: nowrap; }
 
-#projects-list { max-height: 320px; overflow-y: auto; min-width: 360px; }
-.project-row {
-  display: flex; align-items: center; gap: 10px;
-  padding: 8px; border-radius: 6px;
-}
-.project-row:hover { background: var(--bg-hover); }
-.project-row .pname { flex: 1; font-weight: 600; }
-.project-row .pmeta { color: var(--text-dim); font-size: 11px; }
-.project-row button {
-  background: var(--bg-panel); border: 1px solid var(--border);
-  border-radius: 5px; padding: 3px 10px; cursor: pointer;
-}
-.project-row button:hover { background: var(--bg-hover); }
-.project-row button.danger:hover { background: #7a3030; border-color: #a04040; }
-
 /* Preview mode (Tab): only the canvas shows. */
 body.preview #menubar,
 body.preview #tool-options,
 body.preview #toolbar,
 body.preview #sidebar,
 body.preview #statusbar { display: none; }
+
+/* ---------- Gallery ---------- */
+dialog.gallery { width: min(1100px, 92vw); height: min(760px, 88vh); padding: 0; display: none; }
+dialog.gallery[open] { display: flex; flex-direction: column; }
+.gallery-head {
+  display: flex; align-items: center; gap: 8px;
+  padding: 12px 16px; border-bottom: 1px solid var(--border);
+}
+.gallery-head h3 { margin: 0 8px 0 0; }
+.gallery-head .spacer { flex: 1; }
+.gallery-head input[type=search] {
+  width: 220px; padding: 5px 9px; border-radius: 6px;
+  background: var(--bg); border: 1px solid var(--border);
+}
+.gallery-head button {
+  background: var(--bg-panel); border: 1px solid var(--border);
+  border-radius: 6px; padding: 5px 12px; cursor: pointer;
+}
+.gallery-head button:hover { background: var(--bg-hover); }
+.gallery-head button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+.gallery-grid {
+  flex: 1; overflow-y: auto; padding: 16px;
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 14px; align-content: start;
+}
+.gallery-grid > .note { grid-column: 1 / -1; }
+.gallery-card {
+  position: relative; border-radius: 8px; padding: 8px; cursor: pointer;
+  background: var(--bg-panel); border: 1px solid transparent; outline: none;
+}
+.gallery-card:hover, .gallery-card:focus-visible { border-color: var(--accent); background: var(--bg-hover); }
+.gallery-thumb {
+  aspect-ratio: 4 / 3; border-radius: 5px; overflow: hidden;
+  display: flex; align-items: center; justify-content: center;
+  color: var(--text-dim); font-size: 11px;
+  background: repeating-conic-gradient(#3a3a42 0% 25%, #4a4a54 0% 50%) 50% / 16px 16px;
+}
+.gallery-thumb img { max-width: 100%; max-height: 100%; display: block; }
+.gallery-name { margin-top: 6px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gallery-meta { color: var(--text-dim); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.gallery-del {
+  position: absolute; top: 12px; right: 12px; width: 24px; height: 24px;
+  border-radius: 50%; border: none; cursor: pointer; font-size: 15px; line-height: 1;
+  background: rgba(0,0,0,.6); color: #fff; opacity: 0;
+}
+.gallery-card:hover .gallery-del { opacity: 1; }
+.gallery-del:hover { background: #a04040; }
+.gallery-foot {
+  display: flex; gap: 16px; justify-content: space-between;
+  padding: 8px 16px; border-top: 1px solid var(--border); font-size: 12px;
+}
+.gallery-status { color: var(--text); }
+
+/* ---------- Drop overlay ---------- */
+#drop-overlay {
+  position: fixed; inset: 0; z-index: 1000; pointer-events: none;
+  display: none; align-items: center; justify-content: center;
+  background: rgba(79, 143, 224, .12);
+  border: 3px dashed var(--accent);
+}
+#drop-overlay.show { display: flex; }
+#drop-overlay span {
+  padding: 14px 26px; border-radius: 10px; font-size: 18px; font-weight: 600;
+  background: var(--bg-panel2); border: 1px solid var(--accent);
+}

@@ -33,7 +33,7 @@ const Editor = {
   // ---- document lifecycle ----------------------------------------------
 
   newDocument(w, h, background) {
-    this.doc = { width: w, height: h, layers: [], active: 0 };
+    this.doc = { width: w, height: h, layers: [], active: 0, pristine: true };
     const layer = this.createLayer("Background");
     if (background && background !== "transparent") {
       layer.ctx.fillStyle = background;
@@ -52,8 +52,14 @@ const Editor = {
     const layer = this.doc.layers[0];
     layer.name = name || "Background";
     layer.ctx.drawImage(img, 0, 0);
+    this.doc.pristine = false;
     this.render();
     UI.refreshAll();
+  },
+
+  // A new, untouched, unsaved document: opening an image should replace it.
+  isPristine() {
+    return !!(this.doc && this.doc.pristine && !this.projectName);
   },
 
   addImageAsLayer(img, name) {

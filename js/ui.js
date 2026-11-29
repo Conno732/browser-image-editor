@@ -54,7 +54,8 @@ const UI = {
         { sep: true },
         { label: "Save Project", shortcut: "Ctrl+S", action: () => UI.saveProject() },
         { label: "Save Project As…", shortcut: "Ctrl+Shift+S", action: () => UI.show("dlg-save") },
-        { label: "Projects…", action: () => UI.openProjectsDialog() },
+        { label: "Gallery…", shortcut: "Ctrl+G", action: () => UI.openGallery() },
+        { label: "Import Pixlr Files…", action: () => document.getElementById("import-input").click() },
         { sep: true },
         { label: "Export…", shortcut: "Ctrl+Shift+E", action: () => UI.openExportDialog() },
         { label: "Print…", shortcut: "Ctrl+P", action: () => Editor.print() },
@@ -571,6 +572,20 @@ const UI = {
     document.querySelectorAll("dialog .dlg-cancel").forEach(btn =>
       btn.addEventListener("click", () => btn.closest("dialog").close()));
 
+    // Gallery
+    document.getElementById("gallery-search").addEventListener("input", () => UI.renderGallery());
+    document.getElementById("gallery-new").addEventListener("click", () => {
+      document.getElementById("dlg-projects").close();
+      UI.show("dlg-new");
+    });
+    document.getElementById("gallery-open").addEventListener("click", () => document.getElementById("file-input").click());
+    document.getElementById("gallery-import").addEventListener("click", () => document.getElementById("import-input").click());
+    document.getElementById("import-input").addEventListener("change", (e) => {
+      const files = [...e.target.files];
+      e.target.value = "";
+      if (files.length) UI.importProjects(files);
+    });
+
     // New
     document.getElementById("new-ok").addEventListener("click", () => {
       const w = Utils.clamp(+document.getElementById("new-width").value || 1280, 1, 8000);
@@ -707,48 +722,107 @@ const UI = {
     }
   },
 
-  async openProjectsDialog() {
+  // ---- gallery -------------------------------------------------------------------------
+
+  async openGallery() {
+    const dlg = document.getElementById("dlg-projects");
     const list = document.getElementById("projects-list");
+    if (!dlg.open) dlg.showModal();
     list.innerHTML = "<p class='note'>Loading…</p>";
-    this.show("dlg-projects");
-    let projects = [];
     try {
-      projects = await Storage.list();
+      this._gallery = await Storage.list();
     } catch (err) {
-      list.innerHTML = `<p class='note'>Could not read projects: ${err.message}</p>`;
+      list.textContent = "Could not read projects: " + err.message;
       return;
     }
-    if (!projects.length) {
-      list.innerHTML = "<p class='note'>No saved projects yet. Use File → Save Project.</p>";
-      return;
-    }
+    this.renderGallery();
+  },
+
+  renderGallery() {
+    const list = document.getElementById("projects-list");
+    const q = document.getElementById("gallery-search").value.trim().toLowerCase();
+    const all = this._gallery || [];
+    const rows = all.filter(p => !q || p.name.toLowerCase().includes(q));
     list.innerHTML = "";
-    for (const p of projects) {
-      const row = document.createElement("div");
-      row.className = "project-row";
-      row.innerHTML = `<span class="pname">${p.name}</span>
-        <span class="pmeta">${p.width}×${p.height} • ${p.layerCount} layer${p.layerCount === 1 ? "" : "s"} • ${Utils.formatDate(p.updated)}</span>`;
-      const loadBtn = document.createElement("button");
-      loadBtn.textContent = "Load";
-      loadBtn.addEventListener("click", async () => {
+    if (!all.length) {
+      list.innerHTML = "<p class='note'>Nothing saved yet. Save with Ctrl+S, or drop a Pixlr backup .zip here to import it.</p>";
+      return;
+    }
+    for (const p of rows) {
+      const card = document.createElement("div");
+      card.className = "gallery-card";
+      card.tabIndex = 0;
+      card.title = p.name;
+      const thumb = document.createElement("div");
+      thumb.className = "gallery-thumb";
+      if (p.thumb) {
+        const img = document.createElement("img");
+        img.src = p.thumb;
+        img.alt = "";
+        thumb.appendChild(img);
+      } else {
+        thumb.textContent = "No preview";
+      }
+      const name = document.createElement("div");
+      name.className = "gallery-name";
+      name.textContent = p.name;
+      const meta = document.createElement("div");
+      meta.className = "gallery-meta";
+      meta.textContent = `${p.width}×${p.height} · ${p.layerCount} layer${p.layerCount === 1 ? "" : "s"} · ${Utils.formatDate(p.updated)}`;
+      const del = document.createElement("button");
+      del.className = "gallery-del";
+      del.title = "Delete";
+      del.textContent = "×";
+      del.addEventListener("click", async (e) => {
+        e.stopPropagation();
+        if (!confirm(`Delete "${p.name}"? This can't be undone.`)) return;
+        await Storage.remove(p.name);
+        this._gallery = this._gallery.filter(r => r !== p);
+        this.renderGallery();
+      });
+      const open = async () => {
         try {
           await Storage.load(p.name);
           document.getElementById("dlg-projects").close();
         } catch (err) {
           UI.setHint("Load failed: " + err.message);
         }
-      });
-      const delBtn = document.createElement("button");
-      delBtn.className = "danger";
-      delBtn.textContent = "Delete";
-      delBtn.addEventListener("click", async () => {
-        if (!confirm(`Delete project "${p.name}"?`)) return;
-        await Storage.remove(p.name);
-        UI.openProjectsDialog();
-      });
-      row.appendChild(loadBtn);
-      row.appendChild(delBtn);
-      list.appendChild(row);
+      };
+      card.addEventListener("click", open);
+      card.addEventListener("keydown", (e) => { if (e.key === "Enter") open(); });
+      card.append(thumb, name, meta, del);
+      list.appendChild(card);
+    }
+    if (!rows.length) list.innerHTML = "<p class='note'>No matches.</p>";
+  },
+
+  // Import .pxz files or Pixlr backup zips, then show them in the gallery
+  // (a single document opens straight away).
+  async importProjects(files) {
+    const label = document.querySelector("#dlg-projects .gallery-status");
+    const progress = (i, n) => {
+      const msg = `Importing ${i + 1} of ${n}…`;
+      UI.setHint(msg);
+      if (label) label.textContent = msg;
+    };
+    let result;
+    try {
+      result = await Pxz.importFiles(files, progress);
+    } catch (err) {
+      UI.setHint("Import failed: " + err.message);
+      if (label) label.textContent = "";
+      return;
+    }
+    const n = result.imported.length;
+    let msg = n ? `Imported ${n} project${n === 1 ? "" : "s"}.` : "Nothing was imported.";
+    if (result.failed.length) msg += ` ${result.failed.length} failed: ${result.failed.join(", ")}`;
+    UI.setHint(msg);
+    if (label) label.textContent = msg;
+    if (n === 1 && files.length === 1 && files[0].name.toLowerCase().endsWith(".pxz")) {
+      await Storage.load(result.imported[0]);
+      document.getElementById("dlg-projects").close();
+    } else {
+      this.openGallery();
     }
   },
 
