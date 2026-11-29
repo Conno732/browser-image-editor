@@ -163,7 +163,15 @@ body {
 .opacity-row input { flex: 1; min-width: 0; width: 0; }
 #layer-opacity-val { min-width: 36px; flex: none; text-align: right; }
 
-#layers { flex: 1; overflow-y: auto; padding: 4px; }
+#layers { flex: 1; overflow-y: auto; padding: 4px; position: relative; }
+.layer-row.dragging {
+  position: relative; z-index: 2; opacity: .85; cursor: grabbing;
+  box-shadow: 0 6px 18px rgba(0,0,0,.5); background: var(--bg-hover);
+}
+.layer-drop-line {
+  position: absolute; left: 6px; right: 6px; height: 3px; border-radius: 2px;
+  background: var(--accent); pointer-events: none; z-index: 3;
+}
 .layer-row {
   display: flex; align-items: center; gap: 8px;
   padding: 4px 6px; border-radius: 6px; cursor: pointer;

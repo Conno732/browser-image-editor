@@ -413,6 +413,32 @@ window.onerror = function (msg, src, line, col) {
     return true;
   });
 
+  check("dragging a layer row reorders layers", () => {
+    Editor.newDocument(100, 100, "#ffffff");
+    Editor.addLayer(); Editor.addLayer(); // Background, Layer 2, Layer 3 (top)
+    const names = () => Editor.doc.layers.map(l => l.name).join(",");
+    const before = names();
+    const rows = [...document.querySelectorAll("#layers .layer-row")]; // top first
+    const bottom = rows[rows.length - 1], top = rows[0];
+    const rb = bottom.getBoundingClientRect(), rt = top.getBoundingClientRect();
+    const ev = (type, y, target) => (target || window).dispatchEvent(new PointerEvent(type, { clientX: rb.left + 40, clientY: y, button: 0, pointerId: 7, bubbles: true }));
+    ev("pointerdown", rb.top + 5, bottom);
+    ev("pointermove", rb.top - 20);
+    ev("pointermove", rt.top + 2);
+    ev("pointerup", rt.top + 2);
+    const after = names();
+    History.undo();
+    if (after !== before.split(",").slice(1).concat("Background").join(",")) throw new Error(before + " -> " + after);
+    return names() === before;
+  });
+  check("layer visibility toggle is undoable", () => {
+    const eye = document.querySelector("#layers .layer-row .eye");
+    eye.click();
+    const hidden = !Editor.doc.layers[Editor.doc.layers.length - 1].visible;
+    History.undo();
+    return hidden && Editor.doc.layers[Editor.doc.layers.length - 1].visible;
+  });
+
   // Fresh document for the transform checks: a 100x50 red block at (100, 100).
   const setupBlock = () => {
     Editor.newDocument(600, 400, "transparent");

@@ -227,6 +227,20 @@ const Editor = {
     document.body.appendChild(frame);
   },
 
+  // Move the layer at index `from` so it ends up at index `to`, selected.
+  reorderLayer(from, to) {
+    if (!this.doc) return;
+    const arr = this.doc.layers;
+    to = Math.max(0, Math.min(arr.length - 1, to));
+    if (from === to || from < 0 || from >= arr.length) return;
+    History.record("Reorder layer");
+    const [moved] = arr.splice(from, 1);
+    arr.splice(to, 0, moved);
+    this.doc.active = to; // the dragged layer is selected
+    this.render();
+    UI.refreshAll();
+  },
+
   moveLayer(dir) {
     if (!this.doc) return;
     const i = this.doc.active, j = i + dir;

@@ -503,6 +503,7 @@ const UI = {
       eye.title = "Toggle visibility";
       eye.addEventListener("click", (e) => {
         e.stopPropagation();
+        History.record(layer.visible ? "Hide layer" : "Show layer");
         layer.visible = !layer.visible;
         Editor.render();
         UI.refreshLayers();
@@ -522,13 +523,19 @@ const UI = {
       name.title = "Double-click to rename";
       name.addEventListener("dblclick", () => {
         const newName = prompt("Layer name:", layer.name);
-        if (newName) { layer.name = newName.trim(); UI.refreshLayers(); }
+        if (newName && newName.trim() !== layer.name) {
+          History.record("Rename layer");
+          layer.name = newName.trim();
+          UI.refreshLayers();
+        }
       });
 
       row.appendChild(eye);
       row.appendChild(thumb);
       row.appendChild(name);
-      row.addEventListener("click", () => Editor.setActive(i));
+      row.dataset.index = i;
+      row.addEventListener("click", () => { if (!UI._layerDragged) Editor.setActive(i); });
+      row.addEventListener("pointerdown", (e) => UI.startLayerDrag(e, row, i));
       list.appendChild(row);
     }
 
@@ -539,6 +546,58 @@ const UI = {
       document.getElementById("layer-opacity").value = op;
       document.getElementById("layer-opacity-val").textContent = op + "%";
     }
+  },
+
+  // Drag a layer row up or down to reorder; a line shows where it will land.
+  startLayerDrag(e, row, index) {
+    if (e.button !== 0 || e.target.closest(".eye")) return;
+    const list = document.getElementById("layers");
+    const startY = e.clientY;
+    let dragging = false, gap = -1;
+    this._layerDragged = false;
+    const marker = document.createElement("div");
+    marker.className = "layer-drop-line";
+    const rows = () => [...list.querySelectorAll(".layer-row")];
+
+    const move = (ev) => {
+      if (!dragging) {
+        if (Math.abs(ev.clientY - startY) < 5) return;
+        dragging = true;
+        this._layerDragged = true;
+        row.classList.add("dragging");
+        try { row.setPointerCapture(ev.pointerId); } catch (err) { /* synthetic pointer */ }
+        list.appendChild(marker);
+      }
+      row.style.transform = `translateY(${ev.clientY - startY}px)`;
+      // gap k = the slot before the k-th other row (top to bottom), or after the last
+      const all = rows().filter(r => r !== row);
+      if (!all.length) return;
+      gap = all.length;
+      for (let k = 0; k < all.length; k++) {
+        const r = all[k].getBoundingClientRect();
+        if (ev.clientY < r.top + r.height / 2) { gap = k; break; }
+      }
+      const ref = all[gap];
+      const lr = list.getBoundingClientRect();
+      const y = ref ? ref.getBoundingClientRect().top : all[all.length - 1].getBoundingClientRect().bottom;
+      marker.style.top = (y - lr.top + list.scrollTop - 2) + "px";
+    };
+    const up = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      marker.remove();
+      if (!dragging) return;
+      row.classList.remove("dragging");
+      row.style.transform = "";
+      // rows run top layer first, so the gap among the other rows is the
+      // moved layer's new row; turn it back into a layer index
+      if (gap < 0) return;
+      const n = Editor.doc.layers.length;
+      Editor.reorderLayer(index, n - 1 - gap);
+      setTimeout(() => { this._layerDragged = false; }, 0);
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
   },
 
   // ---- status bar / title ------------------------------------------------------------
