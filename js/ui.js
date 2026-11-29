@@ -98,36 +98,75 @@ const UI = {
         { label: "Send Backward", shortcut: "Ctrl+5", action: () => Editor.moveLayer(-1) },
       ]},
       { label: "Adjust", items: [
-        { label: "Brightness / Contrast…", action: () => UI.openFilterDialog("brightness-contrast") },
-        { label: "Levels…", shortcut: "Ctrl+L", action: () => UI.openFilterDialog("levels") },
-        { label: "Hue / Saturation…", shortcut: "Ctrl+U", action: () => UI.openFilterDialog("hue-saturation") },
-        { label: "Temperature / Tint…", action: () => UI.openFilterDialog("temperature") },
-        { label: "Exposure / Gamma…", action: () => UI.openFilterDialog("exposure") },
-        { label: "Vibrance…", action: () => UI.openFilterDialog("vibrance") },
-        { label: "Auto Contrast", action: () => Filters.applyDirect("auto-contrast") },
+        { label: "Auto Adjust", action: () => Filters.applyDirect("auto-contrast") },
+        { label: "Auto Pop", action: () => Filters.applyDirect("auto-pop") },
+        { label: "Auto B&W", action: () => Filters.applyDirect("auto-bw") },
         { sep: true },
-        { label: "Invert", shortcut: "Ctrl+I", action: () => Filters.applyDirect("invert") },
-        { label: "Grayscale", action: () => Filters.applyDirect("grayscale") },
-        { label: "Sepia", action: () => Filters.applyDirect("sepia") },
-        { label: "Solarize", action: () => Filters.applyDirect("solarize") },
+        { label: "Brightness & Contrast…", action: () => UI.openFilterDialog("brightness-contrast") },
+        { label: "Temperature & Tint…", action: () => UI.openFilterDialog("temperature") },
+        { label: "Hue & Saturation…", shortcut: "Ctrl+U", action: () => UI.openFilterDialog("hue-saturation") },
+        { label: "Vibrance…", action: () => UI.openFilterDialog("vibrance") },
+        { label: "Mimic HDR…", action: () => UI.openFilterDialog("mimic-hdr") },
+        { label: "Color Balance…", action: () => UI.openFilterDialog("color-balance") },
+        { label: "Monochrome…", action: () => UI.openFilterDialog("monochrome") },
+        { label: "Highlights & Shadows…", action: () => UI.openFilterDialog("highlights-shadows") },
+        { label: "Exposure & Gamma…", action: () => UI.openFilterDialog("exposure") },
+        { label: "Curves…", shortcut: "Ctrl+M", action: () => UI.openFilterDialog("curves") },
+        { label: "Levels…", shortcut: "Ctrl+L", action: () => UI.openFilterDialog("levels") },
         { label: "Gradient Map…", action: () => UI.openFilterDialog("gradient-map") },
         { sep: true },
-        { label: "Posterize…", action: () => UI.openFilterDialog("posterize") },
         { label: "Threshold…", action: () => UI.openFilterDialog("threshold") },
+        { label: "Threshold Alpha…", action: () => UI.openFilterDialog("threshold-alpha") },
+        { label: "Posterize…", action: () => UI.openFilterDialog("posterize") },
+        { label: "Desaturate", action: () => Filters.applyDirect("desaturate") },
+        { label: "Grayscale", action: () => Filters.applyDirect("grayscale") },
+        { label: "Sepia", action: () => Filters.applyDirect("sepia") },
+        { label: "Invert", shortcut: "Ctrl+I", action: () => Filters.applyDirect("invert") },
+        { label: "Solarize", action: () => Filters.applyDirect("solarize") },
       ]},
       { label: "Filter", items: [
-        { label: "Gaussian Blur…", action: () => UI.openFilterDialog("blur") },
-        { label: "Motion Blur…", action: () => UI.openFilterDialog("motion-blur") },
-        { label: "Sharpen…", action: () => UI.openFilterDialog("sharpen") },
-        { label: "Glow…", action: () => UI.openFilterDialog("glow") },
+        { label: "Details", items: [
+          { label: "Sharpen…", action: () => UI.openFilterDialog("sharpen") },
+          { label: "Clarity…", action: () => UI.openFilterDialog("clarity") },
+          { sep: true },
+          { label: "Gaussian Blur…", action: () => UI.openFilterDialog("blur") },
+          { label: "Motion Blur…", action: () => UI.openFilterDialog("motion-blur") },
+          { label: "Radial Blur…", action: () => UI.openFilterDialog("radial-blur") },
+          { label: "Zoom Blur…", action: () => UI.openFilterDialog("zoom-blur") },
+          { label: "Smooth…", action: () => UI.openFilterDialog("smooth") },
+          { sep: true },
+          { label: "Grain…", action: () => UI.openFilterDialog("grain") },
+          { label: "Add Noise…", action: () => UI.openFilterDialog("noise") },
+          { label: "Remove Noise…", action: () => UI.openFilterDialog("remove-noise") },
+        ]},
+        { label: "Glitches", items: [
+          { label: "Fringe…", action: () => UI.openFilterDialog("fringe") },
+          { label: "RGB Split…", action: () => UI.openFilterDialog("rgb-split") },
+          { label: "Scanlines…", action: () => UI.openFilterDialog("scanlines") },
+          { label: "Interference…", action: () => UI.openFilterDialog("interference") },
+          { label: "Slice…", action: () => UI.openFilterDialog("slice") },
+        ]},
+        { label: "Creative", items: [
+          { label: "Wave…", action: () => UI.openFilterDialog("wave") },
+          { label: "Reflect…", action: () => UI.openFilterDialog("reflect") },
+          { label: "Fish Eye…", action: () => UI.openFilterDialog("fisheye") },
+          { label: "Kaleidoscope…", action: () => UI.openFilterDialog("kaleidoscope") },
+          { label: "Polar Coordinates", action: () => Filters.applyDirect("polar") },
+          { label: "Twirl…", action: () => UI.openFilterDialog("twirl") },
+        ]},
+        { label: "Stylize", items: [
+          { label: "Find Edges", action: () => Filters.applyDirect("edge") },
+          { label: "Emboss", action: () => Filters.applyDirect("emboss") },
+          { label: "Pixelate…", action: () => UI.openFilterDialog("pixelate") },
+          { label: "Mosaic…", action: () => UI.openFilterDialog("mosaic") },
+          { label: "Halftone…", action: () => UI.openFilterDialog("halftone") },
+        ]},
         { sep: true },
-        { label: "Pixelate…", action: () => UI.openFilterDialog("pixelate") },
-        { label: "Noise…", action: () => UI.openFilterDialog("noise") },
         { label: "Vignette…", action: () => UI.openFilterDialog("vignette") },
-        { label: "Twirl…", action: () => UI.openFilterDialog("twirl") },
-        { sep: true },
-        { label: "Emboss", action: () => Filters.applyDirect("emboss") },
-        { label: "Edge Detect", action: () => Filters.applyDirect("edge") },
+        { label: "Bloom…", action: () => UI.openFilterDialog("bloom") },
+        { label: "Glamour…", action: () => UI.openFilterDialog("glamour") },
+        { label: "Glow…", action: () => UI.openFilterDialog("glow") },
+        { label: "Dehaze…", action: () => UI.openFilterDialog("dehaze") },
       ]},
       { label: "View", items: [
         { label: "Zoom In", shortcut: "Ctrl++", action: () => Editor.setZoom(Editor.view.zoom * 1.25) },
@@ -157,20 +196,34 @@ const UI = {
       btn.textContent = menu.label;
       const drop = document.createElement("div");
       drop.className = "menu-drop";
-      for (const item of menu.items) {
-        if (item.sep) {
-          const sep = document.createElement("div");
-          sep.className = "menu-sep";
-          drop.appendChild(sep);
-          continue;
+      const addItems = (parent, items) => {
+        for (const item of items) {
+          if (item.sep) {
+            const sep = document.createElement("div");
+            sep.className = "menu-sep";
+            parent.appendChild(sep);
+            continue;
+          }
+          if (item.items) { // submenu, opens on hover
+            const wrap = document.createElement("div");
+            wrap.className = "menu-subwrap";
+            wrap.innerHTML = `<div class="menu-item has-sub"><span>${item.label}</span><span class="shortcut">▸</span></div>`;
+            const sub = document.createElement("div");
+            sub.className = "menu-drop menu-sub";
+            addItems(sub, item.items);
+            wrap.appendChild(sub);
+            parent.appendChild(wrap);
+            continue;
+          }
+          const el = document.createElement("button");
+          el.className = "menu-item";
+          el.innerHTML = `<span>${item.label}</span>` +
+            (item.shortcut ? `<span class="shortcut">${item.shortcut}</span>` : "");
+          el.addEventListener("click", () => { UI.closeMenus(); Transform.apply(); item.action(); });
+          parent.appendChild(el);
         }
-        const el = document.createElement("button");
-        el.className = "menu-item";
-        el.innerHTML = `<span>${item.label}</span>` +
-          (item.shortcut ? `<span class="shortcut">${item.shortcut}</span>` : "");
-        el.addEventListener("click", () => { UI.closeMenus(); Transform.apply(); item.action(); });
-        drop.appendChild(el);
-      }
+      };
+      addItems(drop, menu.items);
       btn.addEventListener("click", (e) => {
         e.stopPropagation();
         const wasOpen = wrap.classList.contains("open");

@@ -289,6 +289,7 @@
         "i": () => Filters.applyDirect("invert"),
         "u": () => UI.openFilterDialog("hue-saturation"),
         "l": () => UI.openFilterDialog("levels"),
+        "m": () => UI.openFilterDialog("curves"),
         "4": () => Editor.moveLayer(1),
         "5": () => Editor.moveLayer(-1),
         "6": () => Editor.mergeDown(),

@@ -65,6 +65,7 @@ window.onerror = function (msg, src, line, col) {
 <script src="js/utils.js"></script>
 <script src="js/history.js"></script>
 <script src="js/filters.js"></script>
+<script src="js/filters2.js"></script>
 <script src="js/editor.js"></script>
 <script src="js/storage.js"></script>
 <script src="js/brushes.js"></script>
@@ -492,6 +493,42 @@ window.onerror = function (msg, src, line, col) {
     Tools.opts.fingerPaint = false;
     const d = px(40, 50);
     return d[2] > 200 && d[0] < 200;
+  });
+
+  check("every new filter runs and changes a test image", () => {
+    const make = () => {
+      const img = new ImageData(48, 32);
+      for (let y = 0; y < 32; y++) for (let x = 0; x < 48; x++) {
+        const i = (y * 48 + x) * 4;
+        img.data[i] = x * 5; img.data[i + 1] = y * 7; img.data[i + 2] = ((x ^ y) & 8) ? 200 : 40; img.data[i + 3] = 255;
+      }
+      return img;
+    };
+    const changed = (a, b) => { for (let i = 0; i < a.data.length; i++) if (a.data[i] !== b.data[i]) return true; return false; };
+    const keys = ["curves", "color-balance", "highlights-shadows", "mimic-hdr", "monochrome", "threshold-alpha", "radial-blur",
+      "zoom-blur", "smooth", "remove-noise", "clarity", "grain", "bloom", "glamour", "dehaze", "fringe", "rgb-split",
+      "scanlines", "interference", "slice", "wave", "reflect", "fisheye", "kaleidoscope", "mosaic", "halftone"];
+    const nudge = { curves: { darks: 60 }, "color-balance": { mc: 80 }, "threshold-alpha": {}, reflect: { mode: 1 } };
+    for (const k of keys) {
+      const def = Filters.defs[k];
+      if (!def) throw new Error("missing " + k);
+      const v = {}; def.params.forEach(p => { v[p.k] = p.v; });
+      Object.assign(v, nudge[k] || {});
+      const base = make(), img = make();
+      if (k === "threshold-alpha") for (let i = 3; i < img.data.length; i += 8) { img.data[i] = 50; base.data[i] = 50; }
+      const out = def.fn(img, v) || img;
+      if (!changed(base, out)) throw new Error(k + " changed nothing");
+    }
+    for (const k of ["desaturate", "auto-pop", "auto-bw", "polar"]) {
+      const base = make(), img = make();
+      Filters.direct[k](img);
+      if (!changed(base, img)) throw new Error(k + " changed nothing");
+    }
+    return true;
+  });
+  check("filter menu has submenus with the new filters", () => {
+    const labels = [...document.querySelectorAll("#menus .menu-sub .menu-item span:first-child")].map(e => e.textContent);
+    return ["Radial Blur…", "RGB Split…", "Kaleidoscope…", "Halftone…"].every(l => labels.includes(l));
   });
 
   // Fresh document for the transform checks: a 100x50 red block at (100, 100).

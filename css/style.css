@@ -64,6 +64,11 @@ body {
   box-shadow: 0 8px 24px rgba(0,0,0,.5);
 }
 .menu.open .menu-drop { display: block; }
+.menu.open .menu-sub { display: none; }
+.menu-subwrap { position: relative; }
+.menu-subwrap > .menu-item { cursor: default; }
+.menu-subwrap:hover > .menu-item { background: var(--accent-dim); }
+.menu.open .menu-subwrap:hover > .menu-sub { display: block; top: -5px; left: 100%; }
 .menu-item {
   display: flex; justify-content: space-between; gap: 20px;
   width: 100%;
