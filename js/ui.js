@@ -559,6 +559,24 @@ const UI = {
     document.getElementById("status-hint").textContent = text;
   },
 
+  // A short message over the canvas; errors stay up longer.
+  toast(text, kind, ms) {
+    let box = document.getElementById("toasts");
+    if (!box) {
+      box = document.createElement("div");
+      box.id = "toasts";
+      document.body.appendChild(box);
+    }
+    const el = document.createElement("div");
+    el.className = "toast" + (kind === "error" ? " error" : "");
+    el.textContent = text;
+    el.addEventListener("click", () => el.remove());
+    box.appendChild(el);
+    while (box.children.length > 4) box.firstChild.remove();
+    setTimeout(() => el.remove(), ms || (kind === "error" ? 9000 : 3000));
+    this.setHint(text);
+  },
+
   updateTitle() {
     const status = { unsaved: " · Unsaved changes", saving: " · Saving…", saved: " · Saved", failed: " · Not saved" };
     document.getElementById("doc-title").textContent =

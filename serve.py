@@ -8,6 +8,10 @@ apps like VS Code (which hand over a path rather than the file) can be
 opened. It only serves image and Pixlr files, only to requests that carry
 the X-Pixel-Local header (other sites can't send it without a CORS
 preflight, which this server never approves), and only for this host.
+
+/__fetch?url=https://... downloads a web image for the app, for images
+dragged in from sites that don't allow pages to download them. Same checks,
+and only image responses are passed on.
 """
 import functools
 import http.server
@@ -15,6 +19,7 @@ import mimetypes
 import os
 import sys
 import urllib.parse
+import urllib.request
 import webbrowser
 
 PORT = 4321
@@ -41,12 +46,46 @@ class Handler(http.server.SimpleHTTPRequestHandler):
     def do_GET(self):
         if self.path.startswith("/__file"):
             self.serve_local()
+        elif self.path.startswith("/__fetch"):
+            self.serve_remote()
         else:
             super().do_GET()
 
-    def serve_local(self):
+    def allowed(self):
         if self.headers.get("Host") not in HOSTS or self.headers.get("X-Pixel-Local") != "1":
             self.send_error(403)
+            return False
+        return True
+
+    def serve_remote(self):
+        if not self.allowed():
+            return
+        url = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query).get("url", [""])[0]
+        if urllib.parse.urlsplit(url).scheme not in ("http", "https"):
+            self.send_error(400, "Only http(s) links")
+            return
+        req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (Pixel image editor)", "Accept": "image/*"})
+        try:
+            with urllib.request.urlopen(req, timeout=20) as res:
+                ctype = res.headers.get("Content-Type", "").split(";")[0].strip()
+                if not ctype.startswith("image/"):
+                    self.send_error(415, "That link is not an image")
+                    return
+                data = res.read(MAX_LOCAL + 1)
+        except Exception as err:
+            self.send_error(502, f"Download failed: {err}"[:200])
+            return
+        if len(data) > MAX_LOCAL:
+            self.send_error(413)
+            return
+        self.send_response(200)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def serve_local(self):
+        if not self.allowed():
             return
         query = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
         path = os.path.abspath(query.get("path", [""])[0])

@@ -735,6 +735,21 @@ window.onerror = function (msg, src, line, col) {
       for (let i = 0; i < 50 && Editor.doc.layers.length === n; i++) await new Promise(r => setTimeout(r, 20));
       return Editor.doc.layers.length === n + 1;
     });
+    await acheck("a dropped file with no type still opens", async () => {
+      Editor.newDocument(100, 100, "#ffffff");
+      Editor.addLayer();
+      const n = Editor.doc.layers.length;
+      await window.openFiles([new File([await pngBytes(8, 8, "#00f")], "clipboard-thing")]);
+      return Editor.doc.layers.length === n + 1;
+    });
+    await acheck("an unrecognized drop says what it contained", async () => {
+      const d = new DataTransfer(); d.setData("text/plain", "hello there");
+      window.dispatchEvent(new DragEvent("drop", { dataTransfer: d, cancelable: true }));
+      await new Promise(r => setTimeout(r, 50));
+      const t = [...document.querySelectorAll(".toast.error")].map(e => e.textContent).join(" ");
+      document.querySelectorAll(".toast").forEach(e => e.remove());
+      return t.includes("No image found") && t.includes("hello there");
+    });
     await acheck("local-file endpoint refuses requests without the app header", async () => {
       const res = await fetch("/__file?path=" + encodeURIComponent("C:/Windows/win.ini"));
       const typed = await fetch("/__file?path=" + encodeURIComponent("C:/Windows/win.ini"), { headers: { "X-Pixel-Local": "1" } });

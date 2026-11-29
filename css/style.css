@@ -380,3 +380,15 @@ dialog.gallery[open] { display: flex; flex-direction: column; }
   border-radius: 5px; padding: 4px; cursor: pointer;
 }
 #color-pop button:disabled { opacity: .4; cursor: default; }
+
+/* ---------- Toasts ---------- */
+#toasts {
+  position: fixed; left: 50%; bottom: 44px; transform: translateX(-50%); z-index: 1100;
+  display: flex; flex-direction: column; align-items: center; gap: 6px; pointer-events: none;
+}
+.toast {
+  pointer-events: auto; cursor: pointer; max-width: min(720px, 80vw);
+  padding: 8px 14px; border-radius: 8px; font-size: 13px; overflow-wrap: anywhere;
+  background: var(--bg-panel2); border: 1px solid var(--accent); box-shadow: 0 8px 24px rgba(0,0,0,.5);
+}
+.toast.error { border-color: #c05050; background: #3a2226; }

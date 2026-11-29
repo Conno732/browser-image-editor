@@ -101,17 +101,26 @@
   async function openFiles(files) {
     const projects = files.filter(f => /\.(pxz|zip)$/i.test(f.name));
     if (projects.length) await UI.importProjects(projects);
+    const IMAGE_EXT = /\.(png|jpe?g|gif|webp|bmp|avif|ico|svg|tiff?|jfif)$/i;
+    const images = files.filter(f => !/\.(pxz|zip)$/i.test(f.name) &&
+      (f.type.startsWith("image/") || IMAGE_EXT.test(f.name) || !f.type || f.type === "application/octet-stream"));
     for (const file of files) {
-      if (!file.type.startsWith("image/")) continue;
+      if (!images.includes(file) && !projects.includes(file)) {
+        UI.toast(`"${file.name}" isn't an image (${file.type || "unknown type"}).`, "error");
+      }
+    }
+    for (const file of images) {
       try {
         const img = await Utils.loadImageFromFile(file);
-        const name = file.name.replace(/\.[^.]+$/, "");
-        if (Editor.isPristine()) Editor.fromImage(img, name);
+        const name = (file.name || "Image").replace(/\.[^.]+$/, "");
+        const asDoc = Editor.isPristine();
+        if (asDoc) Editor.fromImage(img, name);
         else Editor.addImageAsLayer(img, name);
+        UI.toast(asDoc ? `Opened "${name}"` : `Added "${name}" as a layer`);
         const dlg = document.querySelector("dialog[open]");
         if (dlg && dlg.id === "dlg-projects") dlg.close();
       } catch (err) {
-        UI.setHint("Could not open " + file.name);
+        UI.toast(`Couldn't read "${file.name}" as an image (${file.type || "unknown type"}, ${file.size} bytes).`, "error");
       }
     }
   }
@@ -145,8 +154,9 @@
     e.preventDefault();
     dragDepth = 0;
     overlay.classList.remove("show");
-    if (e.dataTransfer.files.length) openFiles([...e.dataTransfer.files]);
-    else openDropped(e.dataTransfer);
+    const dt = e.dataTransfer;
+    if (dt.files.length) openFiles([...dt.files]);
+    else openDropped(dt);
   });
 
   // What a non-file drop points at: local paths (VS Code sends these, as
@@ -161,7 +171,8 @@
       let m;
       if (/^file:/i.test(s)) {
         try { out.push({ path: localPath(decodeURIComponent(new URL(s).pathname)) }); } catch (err) {}
-      } else if ((m = s.match(/^https?:\/\/file\+\.vscode-resource\.vscode-cdn\.net(\/[^?#]*)/i))) {
+      } else if ((m = s.match(/^https?:\/\/file\+\.vscode-resource\.vscode-cdn\.net(\/[^?#]*)/i)) ||
+                 (m = s.match(/^vscode-(?:file|resource|webview-resource):\/\/[^/]*(\/[^?#]*)/i))) {
         out.push({ path: localPath(decodeURIComponent(m[1])) });
       } else if (/^(https?|data|blob):/i.test(s)) {
         out.push({ url: s });
@@ -189,7 +200,15 @@
       if (!res.ok) throw new Error(res.status === 404 ? "file not found" : "the local server can't open it (" + res.status + ")");
       return new File([await res.blob()], ref.path.split(/[\\/]/).pop(), { type: res.headers.get("Content-Type") || "" });
     }
-    const res = await fetch(ref.url);
+    let res;
+    try {
+      res = await fetch(ref.url);
+    } catch (err) {
+      // most sites don't allow pages to download their images; the local
+      // server can fetch them instead
+      if (!/^https?:/i.test(ref.url)) throw err;
+      res = await fetch("/__fetch?url=" + encodeURIComponent(ref.url), { headers: { "X-Pixel-Local": "1" } });
+    }
     if (!res.ok) throw new Error("download failed (" + res.status + ")");
     const blob = await res.blob();
     const name = decodeURIComponent(new URL(ref.url, location.href).pathname.split("/").pop() || "image");
@@ -199,7 +218,9 @@
   async function openDropped(dt) {
     const refs = droppedRefs(dt);
     if (!refs.length) {
-      UI.setHint("Nothing to open in that drop (types: " + [...dt.types].join(", ") + ").");
+      const sample = [...dt.types].map(t => `${t}: ${(dt.getData(t) || "").slice(0, 80)}`).join(" | ");
+      UI.toast("No image found in that drop. It contained " + (sample || "nothing readable") + ".", "error", 15000);
+      console.warn("Unrecognized drop", [...dt.types].map(t => [t, dt.getData(t)]));
       return;
     }
     const files = [];
@@ -207,7 +228,7 @@
       try {
         files.push(await fetchRef(ref));
       } catch (err) {
-        UI.setHint(`Couldn't open ${ref.path || ref.url}: ${err.message}`);
+        UI.toast(`Couldn't open ${ref.path || ref.url.slice(0, 120)}: ${err.message}`, "error", 12000);
       }
     }
     if (files.length) await openFiles(files);
