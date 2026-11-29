@@ -13,7 +13,9 @@ const profile = mkdtempSync(join(tmpdir(), "pixel-test-"));
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 
 // A real (not --dump-dom) headless browser, so IndexedDB and Blob reads run.
+// Keep the throwaway profile signed out of Edge with sync off.
 const edge = spawn(EDGE, ["--headless=new", "--disable-gpu", `--user-data-dir=${profile}`,
+  "--no-first-run", "--disable-sync", "--disable-features=msImplicitSignin,msEdgeSyncConsent",
   `--remote-debugging-port=${PORT}`, "--window-size=1400,900", URL], { stdio: "ignore" });
 
 let out = "";
@@ -21,7 +23,8 @@ try {
   let page;
   for (let i = 0; i < 100 && !page; i++) {
     try {
-      page = (await (await fetch(`http://127.0.0.1:${PORT}/json`)).json()).find(t => t.type === "page");
+      page = (await (await fetch(`http://127.0.0.1:${PORT}/json`)).json())
+        .find(t => t.type === "page" && t.url.includes("test-boot.html"));
     } catch {}
     if (!page) await sleep(200);
   }

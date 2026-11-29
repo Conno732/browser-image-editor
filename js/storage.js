@@ -92,8 +92,16 @@ const Storage = {
         data: l.canvas.toDataURL("image/png"),
       })),
     };
-    await this.putRecord(record, this.thumbnailOf(Editor.flattenToCanvas()));
+    const thumb = this.thumbnailOf(Editor.flattenToCanvas());
+    // The record is captured above; edits made while it's being written
+    // set dirty again, so clear it now rather than after the write.
     Editor.dirty = false;
+    try {
+      await this.putRecord(record, thumb);
+    } catch (err) {
+      Editor.dirty = true;
+      throw err;
+    }
   },
 
   // Gallery entries, newest first. Entries without a thumbnail get one drawn
@@ -174,6 +182,7 @@ const Storage = {
     Editor.selection = null;
     Editor.projectName = name;
     Editor.dirty = false;
+    Autosave.state = "saved";
     History.clear();
     Editor.fitView();
     UI.refreshAll();
@@ -185,5 +194,64 @@ const Storage = {
     tx.objectStore(this.STORE).delete(name);
     tx.objectStore(this.META).delete(name);
     return this._done(tx);
+  },
+};
+
+// Saves the open document shortly after each edit, so every piece of work
+// shows up in the gallery. New documents are named "Untitled" (or after the
+// image they were opened from) the first time they're saved.
+const Autosave = {
+  DELAY: 1500,
+  enabled: true,
+  timer: 0,
+  saving: null,   // promise of the save in progress
+  state: "",      // "" | "unsaved" | "saving" | "saved" | "failed"
+
+  schedule() {
+    if (!Editor.doc || !this.enabled) return;
+    this.setState("unsaved");
+    clearTimeout(this.timer);
+    this.timer = setTimeout(() => this.run(), this.DELAY);
+  },
+
+  // Wait while the user is mid-gesture, mid-transform or previewing a filter.
+  busy() {
+    return Editor.pointerDown || Transform.active || document.getElementById("dlg-filter")?.open;
+  },
+
+  run() {
+    if (this.busy()) {
+      clearTimeout(this.timer);
+      this.timer = setTimeout(() => this.run(), 500);
+      return;
+    }
+    this.flush();
+  },
+
+  // Save now if there are unsaved edits. Resolves when the document is saved.
+  async flush() {
+    clearTimeout(this.timer);
+    if (this.saving) await this.saving;
+    if (!Editor.doc || !Editor.dirty) return;
+    this.saving = (async () => {
+      this.setState("saving");
+      try {
+        if (!Editor.projectName) {
+          Editor.projectName = Pxz.uniqueName(Editor.suggestedName || "Untitled", await Storage.names());
+        }
+        await Storage.save(Editor.projectName);
+        this.setState(Editor.dirty ? "unsaved" : "saved");
+      } catch (err) {
+        this.setState("failed");
+        UI.setHint("Autosave failed: " + err.message);
+      }
+    })();
+    try { await this.saving; } finally { this.saving = null; }
+    if (Editor.dirty) this.schedule(); // edits arrived during the save
+  },
+
+  setState(state) {
+    this.state = state;
+    UI.updateTitle();
   },
 };

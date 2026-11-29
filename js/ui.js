@@ -544,8 +544,11 @@ const UI = {
   },
 
   updateTitle() {
+    const status = { unsaved: " · Unsaved changes", saving: " · Saving…", saved: " · Saved", failed: " · Not saved" };
     document.getElementById("doc-title").textContent =
-      (Editor.projectName || "Untitled") + (Editor.doc ? ` — ${Editor.doc.width}×${Editor.doc.height}` : "");
+      (Editor.projectName || Editor.suggestedName || "Untitled") +
+      (Editor.doc ? ` — ${Editor.doc.width}×${Editor.doc.height}` : "") +
+      (typeof Autosave !== "undefined" ? status[Autosave.state] || "" : "");
   },
 
   refreshAll() {
@@ -674,7 +677,7 @@ const UI = {
       try {
         await Storage.save(name);
         Editor.projectName = name;
-        UI.updateTitle();
+        Autosave.setState("saved");
         UI.setHint(`Saved "${name}"`);
       } catch (err) {
         UI.setHint("Save failed: " + err.message);
@@ -712,15 +715,13 @@ const UI = {
     this.show("dlg-export");
   },
 
+  // Ctrl+S: save now under the current name (autosave names new documents).
   saveProject() {
     if (!Editor.doc) return;
-    if (Editor.projectName) {
-      Storage.save(Editor.projectName)
-        .then(() => UI.setHint(`Saved "${Editor.projectName}"`))
-        .catch(err => UI.setHint("Save failed: " + err.message));
-    } else {
-      this.show("dlg-save");
-    }
+    Editor.dirty = true;
+    Autosave.flush().then(() => {
+      if (Autosave.state === "saved") UI.setHint(`Saved "${Editor.projectName}"`);
+    });
   },
 
   // ---- gallery -------------------------------------------------------------------------
@@ -782,11 +783,11 @@ const UI = {
         this.renderGallery();
       });
       const open = async () => {
-        if (Editor.projectName === p.name && !Editor.dirty) {
+        await Autosave.flush(); // keep the current work before switching
+        if (Editor.projectName === p.name) {
           document.getElementById("dlg-projects").close();
           return;
         }
-        if (Editor.dirty && !confirm("The current document has unsaved changes. Open this project anyway?")) return;
         try {
           await Storage.load(p.name);
           document.getElementById("dlg-projects").close();

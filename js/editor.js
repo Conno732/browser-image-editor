@@ -6,6 +6,8 @@ const Editor = {
   selection: null,           // { x, y, w, h } in document coords
   projectName: null,
   dirty: false,              // edits since the last save or load
+  suggestedName: null,       // autosave name for an unsaved document
+  pointerDown: false,        // a gesture is in progress (autosave waits)
   canvas: null,
   ctx: null,
   checker: null,
@@ -43,7 +45,9 @@ const Editor = {
     this.doc.layers.push(layer);
     this.selection = null;
     this.projectName = null;
+    this.suggestedName = null;
     this.dirty = false;
+    Autosave.state = "";
     History.clear();
     this.fitView();
     UI.refreshAll();
@@ -55,6 +59,9 @@ const Editor = {
     layer.name = name || "Background";
     layer.ctx.drawImage(img, 0, 0);
     this.doc.pristine = false;
+    this.suggestedName = name || null;
+    this.dirty = true; // an opened image goes into the gallery too
+    Autosave.schedule();
     this.render();
     UI.refreshAll();
   },

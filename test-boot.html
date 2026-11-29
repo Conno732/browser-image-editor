@@ -75,6 +75,7 @@ window.onerror = function (msg, src, line, col) {
 <script>
 // Exercise the core paths headlessly, then report into the DOM.
 (function () {
+  Autosave.enabled = false; // the autosave checks turn it on explicitly
   const results = [];
   const check = (name, fn) => {
     try {
@@ -511,6 +512,41 @@ window.onerror = function (msg, src, line, col) {
       const afterEdit = Editor.dirty;
       await Storage.load("Saved one");
       return afterSave === false && afterEdit === true && Editor.dirty === false && Editor.doc.layers.length === 3;
+    });
+    await acheck("autosave names and saves a new document after an edit", async () => {
+      Autosave.enabled = true;
+      Autosave.DELAY = 50;
+      Editor.newDocument(120, 80, "#ffffff");
+      Editor.addLayer();
+      const title = document.getElementById("doc-title").textContent;
+      for (let i = 0; i < 100 && (Editor.dirty || Autosave.saving); i++) await new Promise(r => setTimeout(r, 20));
+      const names = await Storage.names();
+      const ok = title.includes("Unsaved") && names.has("Untitled") && Editor.projectName === "Untitled" &&
+        !Editor.dirty && document.getElementById("doc-title").textContent.includes("Saved");
+      await Storage.remove("Untitled");
+      return ok;
+    });
+    await acheck("autosave waits while a stroke is in progress", async () => {
+      Editor.newDocument(120, 80, "#ffffff");
+      Editor.pointerDown = true;
+      Editor.addLayer();
+      await new Promise(r => setTimeout(r, 200));
+      const waited = !(await Storage.names()).has("Untitled");
+      Editor.pointerDown = false;
+      for (let i = 0; i < 100 && (Editor.dirty || Autosave.saving); i++) await new Promise(r => setTimeout(r, 20));
+      const saved = (await Storage.names()).has("Untitled");
+      await Storage.remove("Untitled");
+      Autosave.enabled = false;
+      return waited && saved;
+    });
+    await acheck("opened image is named after its file", async () => {
+      Editor.newDocument(300, 300, "#ffffff");
+      const img = await Utils.loadImageFromFile(new File([await pngBytes(10, 10, "#000")], "cat.png", { type: "image/png" }));
+      Editor.fromImage(img, "cat");
+      await Autosave.flush();
+      const ok = Editor.projectName === "cat" && (await Storage.names()).has("cat");
+      await Storage.remove("cat");
+      return ok;
     });
     await acheck("gallery renders a card per project and deletes", async () => {
       await UI.openGallery();

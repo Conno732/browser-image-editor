@@ -29,6 +29,7 @@
     }
     if (!Editor.doc) return;
     pointerDown = true;
+    Editor.pointerDown = true;
     Tools.down(Editor.screenToDoc(s.x, s.y), e);
   });
 
@@ -61,6 +62,7 @@
     }
     if (!pointerDown) return;
     pointerDown = false;
+    Editor.pointerDown = false;
     const s = Editor.clientToScreen(e.clientX, e.clientY);
     Tools.up(Editor.screenToDoc(s.x, s.y), e);
   });
@@ -294,6 +296,11 @@
         break;
       }
     }
+  });
+
+  // Save before the tab is hidden or closed.
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") Autosave.flush();
   });
 
   window.addEventListener("keyup", (e) => {
