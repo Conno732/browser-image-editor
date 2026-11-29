@@ -2,18 +2,27 @@
 
 Features are compared against Pixlr Editor (not Express). Most important first.
 
+## Next up
+- [ ] History panel (bottom right, like Pixlr): list of actions, click to jump back
+- [ ] Longer undo: steps past the in-memory buffer spill to disk instead of being
+      dropped; Ctrl+S checkpoints (named versions) you can restore
+- [ ] Heal (H): spot / soft / object
+- [ ] Graphical Curves editor (the current Curves dialog uses sliders)
+
 ## Hosting
 - [ ] Deploy to Cloudflare Pages (static files, no build step). Projects stay in
       browser storage, which is tied to each site address, so projects saved on
       pixel.localhost won't appear there. A downloadable project file would fix that.
+      Dragging in from VS Code needs the local server, so it won't work there.
 
 ## UI
 - [ ] Match Pixlr Editor's layout and workflow (panel placement, tool options bar,
-      layer panel controls, Navigator and History panels). Own name and artwork.
+      layer panel controls, Navigator panel). Own name and artwork.
       Needs a reference screenshot of Pixlr Editor.
 
 ## Layers
 - [x] Free transform (Ctrl+R): move, scale, rotate handles on a layer or selection
+- [x] Drag to reorder in the Layers panel
 - [ ] Free distort (Ctrl+K): perspective corners
 - [ ] Layer masks: add, apply, remove, invert, mask to/from selection
 - [ ] Editable text layers, with alignment
@@ -26,25 +35,30 @@ Features are compared against Pixlr Editor (not Express). Most important first.
 - [ ] Invert selection (Ctrl+I in Pixlr), save/restore selection, select layer pixels
 
 ## Tools
-- [ ] Gradient (G), Heal (H), Liquify (Q), Cutout (K), Frame (N), Pen (P)
+- [x] Brush tips and textures, flow, pen pressure
+- [x] Sharpen mode on the D brush; dodge/burn ranges; sponge saturation/vibrance/temperature
+- [x] Smudge finger painting; color palette with X to cycle
+- [ ] Gradient (G), Liquify (Q), Cutout (K), Frame (N), Pen (P)
 - [ ] Focus/Bokeh (J), Disperse (Y)
-- [ ] Sharpen mode on the D brush; Sponge saturate/vibrance modes
-- [ ] Brush mirror, scatter, pen pressure; non-contiguous fill
+- [ ] Brush mirror, scatter; non-contiguous fill
+- [ ] Clone: aligned option, sample all layers
 - [ ] Crop straighten, fixed ratios, size presets
-- [ ] Secondary color, color harmonies in the picker
+- [ ] Color harmonies in the picker
 
 ## Adjustments
-- [ ] Curves (Ctrl+M), Color balance, Color lookup, Highlights/Shadows, Mimic HDR,
-      Auto pop, Auto B&W, Monochrome, Threshold Alpha
+- [x] Curves, Color balance, Highlights/Shadows, Mimic HDR, Auto pop, Auto B&W,
+      Monochrome, Threshold Alpha, Desaturate
+- [ ] Color lookup (LUT presets)
 
 ## Filters
-- [ ] Radial/Zoom blur, Smooth, Clarity, Grain, Remove noise
-- [ ] Glitch: Fringe, RGB Split, Scanlines, Interference, Slice
-- [ ] Wave, Reflect, Fish Eye, Kaleidoscope, Polar Coordinates
-- [ ] Bloom, Glamour, Dehaze, Mosaic, Halftone
+- [x] Radial/Zoom blur, Smooth, Clarity, Grain, Remove noise
+- [x] Glitch: Fringe, RGB Split, Scanlines, Interference, Slice
+- [x] Wave, Reflect, Fish Eye, Kaleidoscope, Polar Coordinates
+- [x] Bloom, Glamour, Dehaze, Mosaic, Halftone
 - [ ] Layer styles: drop shadow, inner/outer glow, outline, bevel
 
 ## Files
+- [x] Gallery, autosave, Pixlr .pxz / backup import
 - [ ] Downloadable project file and zip backup
 - [ ] Open image from URL / add URL as layer
 - [ ] Element library (Ctrl+B); Close (Ctrl+Q)
