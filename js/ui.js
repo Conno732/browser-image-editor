@@ -18,15 +18,20 @@ const UI = {
     smudge: '<path d="M4 18c3 0 4-2 5-5s2-6 6-6c3 0 5 2 5 5"/><circle cx="5" cy="18" r="2"/>',
     blur: '<path d="M12 3c3.5 4.5 6 7.8 6 10.5a6 6 0 11-12 0C6 10.8 8.5 7.5 12 3z"/>',
     dodge: '<circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M19.1 4.9L17 7M7 17l-2.1 2.1"/>',
+    sponge: '<rect x="4" y="7" width="16" height="11" rx="3"/><circle cx="9" cy="11" r="1"/><circle cx="14" cy="13" r="1.2"/><circle cx="16" cy="10" r=".8"/>',
+    colorReplace: '<path d="M15 4l5 5-8 8c-1.5 1.5-4.5 2-8 3 1-3.5 1.5-6.5 3-8z"/><path d="M3 4h4M5 2v4M19 17a2.5 2.5 0 01-4 2"/>',
+    zoom: '<circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21M8 10.5h5M10.5 8v5"/>',
     hand: '<path d="M8 12V6a1.5 1.5 0 013 0v5V4.5a1.5 1.5 0 013 0V11V7a1.5 1.5 0 013 0v6.5l1.5-1.5a1.5 1.5 0 012 2L17 18c-1 1.7-2.5 2.5-4.5 2.5S8.5 19 8 17z"/>',
   },
 
-  toolOrder: ["move", "select", "crop", "brush", "eraser", "fill", "smudge", "blur", "dodge", "eyedropper", "text", "shape", "clone", "hand"],
+  toolOrder: ["move", "select", "crop", "brush", "eraser", "fill", "colorReplace", "smudge", "blur",
+              "dodge", "sponge", "eyedropper", "text", "shape", "clone", "zoom", "hand"],
   toolNames: {
     move: "Move (V)", select: "Select (M)", crop: "Crop (C)", brush: "Brush (B)",
-    eraser: "Eraser (E)", fill: "Fill (G)", eyedropper: "Eyedropper (I)",
-    text: "Text (T)", shape: "Shape (U)", clone: "Clone Stamp (S)", hand: "Hand (H)",
-    smudge: "Smudge (K)", blur: "Blur (R)", dodge: "Dodge / Burn / Sponge (O)",
+    eraser: "Eraser (E)", fill: "Fill (F)", eyedropper: "Picker (I)",
+    text: "Text (T)", shape: "Shape (U)", clone: "Clone Stamp (S)", hand: "Hand (hold Space)",
+    smudge: "Smudge (D, press again for Blur)", blur: "Blur (D, press again for Smudge)",
+    dodge: "Dodge / Burn (O)", sponge: "Sponge (R)", colorReplace: "Color Replace (A)", zoom: "Zoom (Z)",
   },
 
   init() {
@@ -44,22 +49,27 @@ const UI = {
   menuConfig() {
     return [
       { label: "File", items: [
-        { label: "New…", shortcut: "Ctrl+N", action: () => UI.show("dlg-new") },
+        { label: "New…", shortcut: "Ctrl+E", action: () => UI.show("dlg-new") },
         { label: "Open Image…", shortcut: "Ctrl+O", action: () => document.getElementById("file-input").click() },
         { sep: true },
         { label: "Save Project", shortcut: "Ctrl+S", action: () => UI.saveProject() },
-        { label: "Save Project As…", action: () => UI.show("dlg-save") },
+        { label: "Save Project As…", shortcut: "Ctrl+Shift+S", action: () => UI.show("dlg-save") },
         { label: "Projects…", action: () => UI.openProjectsDialog() },
         { sep: true },
-        { label: "Export…", shortcut: "Ctrl+E", action: () => UI.openExportDialog() },
+        { label: "Export…", shortcut: "Ctrl+Shift+E", action: () => UI.openExportDialog() },
+        { label: "Print…", shortcut: "Ctrl+P", action: () => Editor.print() },
       ]},
       { label: "Edit", items: [
         { label: "Undo", shortcut: "Ctrl+Z", action: () => History.undo() },
-        { label: "Redo", shortcut: "Ctrl+Shift+Z", action: () => History.redo() },
+        { label: "Redo", shortcut: "Ctrl+Y", action: () => History.redo() },
+        { sep: true },
+        { label: "Cut", shortcut: "Ctrl+X", action: () => Editor.copySelection(true) },
+        { label: "Copy", shortcut: "Ctrl+C", action: () => Editor.copySelection(false) },
+        { label: "Paste", shortcut: "Ctrl+V", action: () => UI.pasteFromClipboard() },
         { sep: true },
         { label: "Select All", shortcut: "Ctrl+A", action: () => Editor.selectAll() },
         { label: "Deselect", shortcut: "Ctrl+D", action: () => Editor.deselect() },
-        { label: "Delete Selection", shortcut: "Del", action: () => Editor.deleteSelectionContents() },
+        { label: "Clear Selection", shortcut: "Del", action: () => Editor.deleteSelectionContents() },
       ]},
       { label: "Image", items: [
         { label: "Image Size…", action: () => UI.openResizeDialog() },
@@ -74,19 +84,20 @@ const UI = {
       ]},
       { label: "Layer", items: [
         { label: "New Layer", action: () => Editor.addLayer() },
-        { label: "Duplicate Layer", shortcut: "Ctrl+J", action: () => Editor.duplicateLayer() },
-        { label: "Delete Layer", action: () => Editor.deleteLayer() },
+        { label: "Duplicate Layer", shortcut: "Ctrl+D", action: () => Editor.duplicateLayer() },
+        { label: "Delete Layer", shortcut: "Del", action: () => Editor.deleteLayer() },
         { sep: true },
-        { label: "Merge Down", action: () => Editor.mergeDown() },
-        { label: "Flatten Image", action: () => Editor.flattenImage() },
+        { label: "Merge Down", shortcut: "Ctrl+6", action: () => Editor.mergeDown() },
+        { label: "Merge Visible", shortcut: "Ctrl+7", action: () => Editor.mergeVisible() },
+        { label: "Flatten Image", shortcut: "Ctrl+8", action: () => Editor.flattenImage() },
         { sep: true },
-        { label: "Move Up", action: () => Editor.moveLayer(1) },
-        { label: "Move Down", action: () => Editor.moveLayer(-1) },
+        { label: "Bring Forward", shortcut: "Ctrl+4", action: () => Editor.moveLayer(1) },
+        { label: "Send Backward", shortcut: "Ctrl+5", action: () => Editor.moveLayer(-1) },
       ]},
       { label: "Adjust", items: [
         { label: "Brightness / Contrast…", action: () => UI.openFilterDialog("brightness-contrast") },
-        { label: "Levels…", action: () => UI.openFilterDialog("levels") },
-        { label: "Hue / Saturation…", action: () => UI.openFilterDialog("hue-saturation") },
+        { label: "Levels…", shortcut: "Ctrl+L", action: () => UI.openFilterDialog("levels") },
+        { label: "Hue / Saturation…", shortcut: "Ctrl+U", action: () => UI.openFilterDialog("hue-saturation") },
         { label: "Temperature / Tint…", action: () => UI.openFilterDialog("temperature") },
         { label: "Exposure / Gamma…", action: () => UI.openFilterDialog("exposure") },
         { label: "Vibrance…", action: () => UI.openFilterDialog("vibrance") },
@@ -114,6 +125,19 @@ const UI = {
         { sep: true },
         { label: "Emboss", action: () => Filters.applyDirect("emboss") },
         { label: "Edge Detect", action: () => Filters.applyDirect("edge") },
+      ]},
+      { label: "View", items: [
+        { label: "Zoom In", shortcut: "Ctrl++", action: () => Editor.setZoom(Editor.view.zoom * 1.25) },
+        { label: "Zoom Out", shortcut: "Ctrl+-", action: () => Editor.setZoom(Editor.view.zoom / 1.25) },
+        { sep: true },
+        { label: "Fit Screen", shortcut: "Ctrl+0", action: () => Editor.fitView() },
+        { label: "Fill Screen", shortcut: "Ctrl+2", action: () => Editor.fillView() },
+        { label: "100%", shortcut: "Ctrl+1", action: () => Editor.setZoom(1) },
+        { label: "200%", action: () => Editor.setZoom(2) },
+        { label: "300%", shortcut: "Ctrl+3", action: () => Editor.setZoom(3) },
+        { sep: true },
+        { label: "Preview Mode", shortcut: "Tab", action: () => UI.togglePreview() },
+        { label: "Full Screen", shortcut: "F11", action: () => UI.toggleFullscreen() },
       ]},
       { label: "Help", items: [
         { label: "About & Shortcuts", action: () => UI.show("dlg-about") },
@@ -161,6 +185,32 @@ const UI = {
       nav.appendChild(wrap);
     }
     document.addEventListener("click", () => UI.closeMenus());
+  },
+
+  // Hide all panels so only the canvas shows.
+  togglePreview() {
+    document.body.classList.toggle("preview");
+  },
+
+  toggleFullscreen() {
+    if (document.fullscreenElement) document.exitFullscreen();
+    else document.documentElement.requestFullscreen().catch(() => {});
+  },
+
+  // Menu paste: Ctrl+V goes through the browser's paste event instead.
+  async pasteFromClipboard() {
+    try {
+      for (const item of await navigator.clipboard.read()) {
+        const type = item.types.find(t => t.startsWith("image/"));
+        if (!type) continue;
+        const img = await Utils.loadImageFromFile(await item.getType(type));
+        Editor.addImageAsLayer(img, "Pasted");
+        return;
+      }
+      UI.setHint("The clipboard has no image.");
+    } catch (err) {
+      UI.setHint("Couldn't read the clipboard. Press Ctrl+V instead.");
+    }
   },
 
   closeMenus() {
@@ -332,9 +382,27 @@ const UI = {
       addSlider("Size", "size", 1, 300);
       addSlider("Strength", "strength", 1, 100);
     } else if (t === "dodge") {
-      addSelect("Mode", "dodgeMode", [["dodge", "Dodge (lighten)"], ["burn", "Burn (darken)"], ["sponge", "Sponge (desaturate)"]]);
+      addSelect("Mode", "dodgeMode", [["dodge", "Dodge (lighten)"], ["burn", "Burn (darken)"]]);
       addSlider("Size", "size", 1, 300);
       addSlider("Exposure", "exposure", 1, 100);
+    } else if (t === "sponge") {
+      addSlider("Size", "size", 1, 300);
+      addSlider("Flow", "exposure", 1, 100);
+    } else if (t === "colorReplace") {
+      addColor();
+      addSelect("Mode", "replaceMode", [["auto", "Auto (hue + saturation)"], ["hue", "Hue"],
+        ["saturation", "Saturation"], ["brightness", "Brightness"], ["fill", "Fill"]]);
+      addSlider("Size", "size", 1, 300);
+      addSlider("Opacity", "opacity", 1, 100);
+      const tip = document.createElement("label");
+      tip.innerHTML = `<input type="checkbox"${Tools.opts.hardTip ? " checked" : ""}> Hard tip`;
+      tip.querySelector("input").addEventListener("change", e => { Tools.opts.hardTip = e.target.checked; });
+      bar.appendChild(tip);
+    } else if (t === "zoom") {
+      addButton("Fit", () => Editor.fitView());
+      addButton("Fill", () => Editor.fillView());
+      addButton("100%", () => Editor.setZoom(1));
+      addHint("Click to zoom in, Alt+click to zoom out");
     } else if (t === "crop") {
       const apply = addButton("Apply Crop", () => Tools.applyCrop(), true);
       apply.disabled = !Tools.cropRect;

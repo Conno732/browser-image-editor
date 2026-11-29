@@ -155,6 +155,63 @@ const Editor = {
     UI.refreshAll();
   },
 
+  // Merge every visible layer into one, in the lowest visible layer's slot.
+  // Hidden layers are kept as they are.
+  mergeVisible() {
+    if (!this.doc) return;
+    const layers = this.doc.layers;
+    const visible = layers.filter(l => l.visible);
+    if (visible.length < 2) return;
+    History.record("Merge visible");
+    const merged = this.createLayer("Merged");
+    merged.ctx.drawImage(this.flattenToCanvas(), 0, 0);
+    const at = layers.indexOf(visible[0]);
+    this.doc.layers = layers.flatMap((l, i) => i === at ? [merged] : (l.visible ? [] : [l]));
+    this.doc.active = this.doc.layers.indexOf(merged);
+    this.render();
+    UI.refreshAll();
+  },
+
+  // Copy the selection (or the whole layer) of the active layer to the
+  // system clipboard as a PNG. With cut, the copied pixels are then cleared.
+  copySelection(cut) {
+    const layer = this.activeLayer();
+    if (!layer) return;
+    const s = this.selection ? Utils.roundRect(this.selection)
+      : { x: layer.x, y: layer.y, w: layer.canvas.width, h: layer.canvas.height };
+    const c = Utils.createCanvas(s.w, s.h);
+    c.getContext("2d").drawImage(layer.canvas, layer.x - s.x, layer.y - s.y);
+    const png = new Promise(res => c.toBlob(res, "image/png"));
+    if (!navigator.clipboard || !window.ClipboardItem) {
+      UI.setHint("Clipboard isn't available here. Open the app through the local server.");
+      return;
+    }
+    navigator.clipboard.write([new ClipboardItem({ "image/png": png })]).then(() => {
+      if (cut) {
+        History.record("Cut");
+        layer.ctx.clearRect(s.x - layer.x, s.y - layer.y, s.w, s.h);
+        this.render();
+        UI.refreshLayers();
+      }
+      UI.setHint(cut ? "Cut to clipboard." : "Copied to clipboard.");
+    }, () => UI.setHint("Couldn't write to the clipboard."));
+  },
+
+  // Print the flattened image through a hidden frame.
+  print() {
+    if (!this.doc) return;
+    const url = this.flattenToCanvas().toDataURL("image/png");
+    const frame = document.createElement("iframe");
+    frame.style.cssText = "position:fixed;width:0;height:0;border:0;visibility:hidden";
+    frame.srcdoc = `<style>@page{margin:0}html,body{margin:0;height:100%}` +
+      `img{display:block;max-width:100%;max-height:100%;margin:auto}</style><img src="${url}">`;
+    frame.onload = () => {
+      frame.contentWindow.print();
+      setTimeout(() => frame.remove(), 1000);
+    };
+    document.body.appendChild(frame);
+  },
+
   moveLayer(dir) {
     if (!this.doc) return;
     const i = this.doc.active, j = i + dir;
@@ -349,6 +406,18 @@ const Editor = {
     if (!this.doc) return;
     const cw = this.canvas.width, ch = this.canvas.height;
     const zoom = Math.min(1, (cw * 0.92) / this.doc.width, (ch * 0.92) / this.doc.height);
+    this.view.zoom = zoom;
+    this.view.panX = (cw - this.doc.width * zoom) / 2;
+    this.view.panY = (ch - this.doc.height * zoom) / 2;
+    this.render();
+    UI.updateStatus();
+  },
+
+  // Zoom so the document covers the whole view.
+  fillView() {
+    if (!this.doc) return;
+    const cw = this.canvas.width, ch = this.canvas.height;
+    const zoom = Utils.clamp(Math.max(cw / this.doc.width, ch / this.doc.height), 0.02, 32);
     this.view.zoom = zoom;
     this.view.panX = (cw - this.doc.width * zoom) / 2;
     this.view.panY = (ch - this.doc.height * zoom) / 2;

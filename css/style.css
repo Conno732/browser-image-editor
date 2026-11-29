@@ -268,3 +268,10 @@ dialog menu button.primary:hover { filter: brightness(1.1); }
 }
 .project-row button:hover { background: var(--bg-hover); }
 .project-row button.danger:hover { background: #7a3030; border-color: #a04040; }
+
+/* Preview mode (Tab): only the canvas shows. */
+body.preview #menubar,
+body.preview #tool-options,
+body.preview #toolbar,
+body.preview #sidebar,
+body.preview #statusbar { display: none; }

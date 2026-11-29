@@ -145,32 +145,64 @@
     const ctrl = e.ctrlKey || e.metaKey;
     const key = e.key.toLowerCase();
 
+    // Shortcuts follow Pixlr Editor. Ctrl+V is left to the browser's paste event.
     if (ctrl) {
+      if (e.shiftKey && "icj".includes(key)) return; // browser devtools
+      const zoomIn = () => Editor.setZoom(Editor.view.zoom * 1.25);
       const handled = {
         "z": () => e.shiftKey ? History.redo() : History.undo(),
         "y": () => History.redo(),
+        "e": () => e.shiftKey ? UI.openExportDialog() : UI.show("dlg-new"),
         "n": () => UI.show("dlg-new"),
         "o": () => document.getElementById("file-input").click(),
-        "s": () => UI.saveProject(),
-        "e": () => UI.openExportDialog(),
+        "s": () => e.shiftKey ? UI.show("dlg-save") : UI.saveProject(),
+        "p": () => Editor.print(),
+        "x": () => Editor.copySelection(true),
+        "c": () => Editor.copySelection(false),
         "a": () => Editor.selectAll(),
-        "d": () => Editor.deselect(),
-        "i": () => Filters.applyDirect("invert"),
+        // Pixlr lists Ctrl+D as both Deselect and Duplicate layer.
+        "d": () => Editor.selection ? Editor.deselect() : Editor.duplicateLayer(),
         "j": () => Editor.duplicateLayer(),
+        "i": () => Filters.applyDirect("invert"),
+        "u": () => UI.openFilterDialog("hue-saturation"),
+        "l": () => UI.openFilterDialog("levels"),
+        "4": () => Editor.moveLayer(1),
+        "5": () => Editor.moveLayer(-1),
+        "6": () => Editor.mergeDown(),
+        "7": () => Editor.mergeVisible(),
+        "8": () => Editor.flattenImage(),
+        "=": zoomIn,
+        "+": zoomIn,
+        "-": () => Editor.setZoom(Editor.view.zoom / 1.25),
+        "0": () => Editor.fitView(),
+        "1": () => Editor.setZoom(1),
+        "2": () => Editor.fillView(),
+        "3": () => Editor.setZoom(3),
       }[key];
       if (handled) { e.preventDefault(); handled(); }
       return;
     }
 
+    if (key === "d") {
+      Tools.set(Tools.current === "blur" ? "smudge" : "blur");
+      return;
+    }
     const toolKeys = {
-      v: "move", m: "select", c: "crop", b: "brush", e: "eraser",
-      g: "fill", i: "eyedropper", t: "text", u: "shape", s: "clone", h: "hand",
-      k: "smudge", r: "blur", o: "dodge",
+      v: "move", m: "select", c: "crop", b: "brush", e: "eraser", f: "fill",
+      a: "colorReplace", i: "eyedropper", t: "text", u: "shape", s: "clone",
+      o: "dodge", r: "sponge", z: "zoom",
     };
-    if (toolKeys[key]) { Tools.set(toolKeys[key]); return; }
+    if (toolKeys[key] && !e.altKey) { Tools.set(toolKeys[key]); return; }
 
     switch (e.key) {
+      case "Tab":
+        e.preventDefault();
+        UI.togglePreview();
+        break;
       case "Delete":
+        if (Editor.selection) Editor.deleteSelectionContents();
+        else Editor.deleteLayer();
+        break;
       case "Backspace":
         Editor.deleteSelectionContents();
         break;

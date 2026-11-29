@@ -79,8 +79,8 @@ window.onerror = function (msg, src, line, col) {
   };
 
   check("doc created", () => Editor.doc && Editor.doc.width === 1280 && Editor.doc.layers.length === 1);
-  check("toolbar built", () => document.querySelectorAll(".tool-btn").length === 14);
-  check("menus built", () => document.querySelectorAll(".menu").length === 7);
+  check("toolbar built", () => document.querySelectorAll(".tool-btn").length === 17);
+  check("menus built", () => document.querySelectorAll(".menu").length === 8);
   check("add layer", () => { Editor.addLayer(); return Editor.doc.layers.length === 2; });
   check("brush stroke", () => {
     Tools.set("brush");
@@ -194,6 +194,68 @@ window.onerror = function (msg, src, line, col) {
     Tools.up({ x: 120, y: 102 }, {});
     const d = l.ctx.getImageData(110, 102, 1, 1).data;
     return d[0] > 5;
+  });
+  check("color replace swaps hue, keeps shading and alpha", () => {
+    const l = Editor.activeLayer();
+    l.ctx.clearRect(0, 0, Editor.doc.width, Editor.doc.height);
+    l.ctx.fillStyle = "#c03030"; l.ctx.fillRect(0, 0, 100, 60);   // red block, rest transparent
+    Tools.set("colorReplace"); Tools.color = "#2040ff"; Tools.opts.replaceMode = "auto";
+    Tools.opts.size = 40; Tools.opts.opacity = 100; Tools.opts.hardTip = true;
+    Tools.down({ x: 20, y: 30 }, {});
+    Tools.move({ x: 140, y: 30 }, {});
+    Tools.up({ x: 140, y: 30 }, {});
+    const d = l.ctx.getImageData(50, 30, 1, 1).data;
+    const out = l.ctx.getImageData(130, 30, 1, 1).data;
+    if (!(d[2] > d[0] && d[3] === 255 && out[3] === 0)) throw new Error("px=" + [...d] + " out=" + [...out]);
+    return true;
+  });
+  check("sponge desaturates", () => {
+    const l = Editor.activeLayer();
+    l.ctx.fillStyle = "#ff0000"; l.ctx.fillRect(0, 200, 200, 60);
+    Tools.set("sponge"); Tools.opts.size = 40; Tools.opts.exposure = 100;
+    Tools.down({ x: 20, y: 230 }, {});
+    Tools.move({ x: 180, y: 230 }, {});
+    Tools.up({ x: 180, y: 230 }, {});
+    const d = l.ctx.getImageData(100, 230, 1, 1).data;
+    if (!(Math.abs(d[0] - d[1]) < 10)) throw new Error("px=" + [...d]);
+    return true;
+  });
+  check("pixlr tool keys", () => {
+    const press = (key, opts) => window.dispatchEvent(new KeyboardEvent("keydown", Object.assign({ key }, opts)));
+    press("a"); if (Tools.current !== "colorReplace") return false;
+    press("r"); if (Tools.current !== "sponge") return false;
+    press("f"); if (Tools.current !== "fill") return false;
+    press("d"); if (Tools.current !== "blur") return false;
+    press("d"); if (Tools.current !== "smudge") return false;
+    press("z"); return Tools.current === "zoom";
+  });
+  check("ctrl+d duplicates without a selection, deselects with one", () => {
+    const press = (key) => window.dispatchEvent(new KeyboardEvent("keydown", { key, ctrlKey: true }));
+    const n = Editor.doc.layers.length;
+    Editor.selection = null;
+    press("d");
+    if (Editor.doc.layers.length !== n + 1) return false;
+    Editor.selection = { x: 0, y: 0, w: 10, h: 10 };
+    press("d");
+    return Editor.selection === null && Editor.doc.layers.length === n + 1;
+  });
+  check("merge visible keeps hidden layers", () => {
+    Editor.addLayer();
+    Editor.activeLayer().visible = false;
+    const hidden = Editor.activeLayer();
+    Editor.mergeVisible();
+    return Editor.doc.layers.length === 2 && Editor.doc.layers.includes(hidden) && !hidden.visible;
+  });
+  check("fill view covers the canvas", () => {
+    Editor.fillView();
+    return Editor.doc.width * Editor.view.zoom >= Editor.canvas.width - 1 &&
+           Editor.doc.height * Editor.view.zoom >= Editor.canvas.height - 1;
+  });
+  check("tab toggles preview", () => {
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab" }));
+    const on = document.body.classList.contains("preview");
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab" }));
+    return on && !document.body.classList.contains("preview");
   });
   check("context menu builds", () => {
     UI.openContextMenu(100, 100);

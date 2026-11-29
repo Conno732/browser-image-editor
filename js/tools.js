@@ -1,5 +1,27 @@
 "use strict";
 
+// A brush that strokes onto a copy of the layer with a blend mode, then
+// keeps the layer's original alpha. paint() calls Tools._blendStroke.
+function blendBrush(label, hint, paint) {
+  return {
+    hint,
+    down(p) {
+      if (!Tools._startStroke(p, label)) return;
+      paint();
+    },
+    move(p) {
+      const s = Tools.state;
+      if (!s.painting) return;
+      s.points.push(Tools._local(p, s.layer));
+      paint();
+    },
+    up() {
+      if (Tools.state.painting) UI.refreshLayers();
+      Tools.state = {};
+    },
+  };
+}
+
 const Tools = {
   current: "brush",
   color: "#e04f4f",
@@ -14,8 +36,10 @@ const Tools = {
     strength: 60,         // smudge / blur
     exposure: 30,         // dodge / burn
     dodgeMode: "dodge",   // dodge | burn
+    replaceMode: "auto",  // auto | hue | saturation | brightness | fill
+    hardTip: true,
   },
-  brushLike: ["brush", "eraser", "clone", "smudge", "blur", "dodge"],
+  brushLike: ["brush", "eraser", "clone", "smudge", "blur", "dodge", "sponge", "colorReplace"],
   cloneSource: null,      // doc coords
   cropRect: null,         // doc coords, pending crop
   state: {},              // per-gesture scratch
@@ -48,7 +72,8 @@ const Tools = {
     const map = {
       move: "move", hand: "grab", text: "text",
       brush: "none", eraser: "none", clone: "none",
-      smudge: "none", blur: "none", dodge: "none",
+      smudge: "none", blur: "none", dodge: "none", sponge: "none", colorReplace: "none",
+      zoom: "zoom-in",
       eyedropper: "crosshair", fill: "crosshair",
       select: "crosshair", crop: "crosshair", shape: "crosshair",
     };
@@ -113,6 +138,42 @@ const Tools = {
       painting: true,
     };
     return true;
+  },
+
+  // Stroke the gesture's points onto a copy of the snapshot with a blend
+  // mode, mask the copy back to the snapshot's alpha (blend modes paint onto
+  // transparent pixels otherwise), then commit it inside the selection.
+  _blendStroke(op, style, alpha, blurPx) {
+    const s = this.state, layer = s.layer;
+    const temp = Utils.cloneCanvas(s.snapshot);
+    const tctx = temp.getContext("2d");
+    tctx.save();
+    tctx.globalCompositeOperation = op;
+    tctx.globalAlpha = alpha;
+    if (blurPx > 0) tctx.filter = `blur(${blurPx.toFixed(1)}px)`;
+    tctx.strokeStyle = style;
+    tctx.lineWidth = this.opts.size;
+    tctx.lineCap = "round";
+    tctx.lineJoin = "round";
+    const pts = s.points;
+    tctx.beginPath();
+    tctx.moveTo(pts[0].x, pts[0].y);
+    if (pts.length === 1) tctx.lineTo(pts[0].x + 0.01, pts[0].y);
+    else for (let i = 1; i < pts.length; i++) tctx.lineTo(pts[i].x, pts[i].y);
+    tctx.stroke();
+    tctx.restore();
+    tctx.globalCompositeOperation = "destination-in";
+    tctx.drawImage(s.snapshot, 0, 0);
+
+    const ctx = layer.ctx;
+    ctx.save();
+    ctx.clearRect(0, 0, layer.canvas.width, layer.canvas.height);
+    ctx.drawImage(s.snapshot, 0, 0);
+    this._clipSelection(ctx, layer);
+    ctx.clearRect(0, 0, layer.canvas.width, layer.canvas.height);
+    ctx.drawImage(temp, 0, 0);
+    ctx.restore();
+    Editor.render();
   },
 
   // ---- tool definitions -------------------------------------------------------
@@ -470,63 +531,29 @@ const Tools = {
       },
     },
 
-    dodge: {
-      hint: "Drag to lighten (dodge), darken (burn), or desaturate (sponge).",
-      down(p) {
-        if (!Tools._startStroke(p, "Dodge/Burn")) return;
-        Tools.defs.dodge._redraw();
-      },
-      move(p) {
-        const s = Tools.state;
-        if (!s.painting) return;
-        s.points.push(Tools._local(p, s.layer));
-        Tools.defs.dodge._redraw();
-      },
-      up() {
-        if (Tools.state.painting) UI.refreshLayers();
-        Tools.state = {};
-      },
-      // Stroke onto a copy of the layer with a lighten/darken blend mode, mask
-      // the copy back to the layer's original alpha (blend modes paint onto
-      // transparent pixels otherwise), then commit the copy.
-      _redraw() {
-        const s = Tools.state, layer = s.layer;
-        const temp = Utils.cloneCanvas(s.snapshot);
-        const tctx = temp.getContext("2d");
-        const mode = Tools.opts.dodgeMode;
-        if (mode === "sponge") {
-          tctx.globalCompositeOperation = "saturation";
-          tctx.strokeStyle = "#808080";
-          tctx.globalAlpha = Tools.opts.exposure / 100;
-        } else {
-          const g = mode === "dodge"
-            ? Math.round(Tools.opts.exposure * 2)
-            : 255 - Math.round(Tools.opts.exposure * 2);
-          tctx.globalCompositeOperation = mode === "dodge" ? "color-dodge" : "color-burn";
-          tctx.strokeStyle = `rgb(${g},${g},${g})`;
-        }
-        tctx.lineWidth = Tools.opts.size;
-        tctx.lineCap = "round";
-        tctx.lineJoin = "round";
-        const pts = s.points;
-        tctx.beginPath();
-        tctx.moveTo(pts[0].x, pts[0].y);
-        if (pts.length === 1) tctx.lineTo(pts[0].x + 0.01, pts[0].y);
-        else for (let i = 1; i < pts.length; i++) tctx.lineTo(pts[i].x, pts[i].y);
-        tctx.stroke();
-        tctx.globalAlpha = 1;
-        tctx.globalCompositeOperation = "destination-in";
-        tctx.drawImage(s.snapshot, 0, 0);
+    dodge: blendBrush("Dodge/Burn", "Drag to lighten (dodge) or darken (burn).", () => {
+      const dodge = Tools.opts.dodgeMode === "dodge";
+      const g = dodge ? Math.round(Tools.opts.exposure * 2) : 255 - Math.round(Tools.opts.exposure * 2);
+      Tools._blendStroke(dodge ? "color-dodge" : "color-burn", `rgb(${g},${g},${g})`, 1, 0);
+    }),
 
-        const ctx = layer.ctx;
-        ctx.save();
-        ctx.clearRect(0, 0, layer.canvas.width, layer.canvas.height);
-        ctx.drawImage(s.snapshot, 0, 0);
-        Tools._clipSelection(ctx, layer);
-        ctx.clearRect(0, 0, layer.canvas.width, layer.canvas.height);
-        ctx.drawImage(temp, 0, 0);
-        ctx.restore();
-        Editor.render();
+    sponge: blendBrush("Sponge", "Drag to desaturate.", () => {
+      Tools._blendStroke("saturation", "#808080", Tools.opts.exposure / 100, 0);
+    }),
+
+    // Replaces color while keeping the shading underneath: each mode takes
+    // the matching component(s) from the brush color.
+    colorReplace: blendBrush("Color replace", "Paint over an area to swap its color for the brush color.", () => {
+      const ops = { auto: "color", hue: "hue", saturation: "saturation", brightness: "luminosity", fill: "source-over" };
+      const soft = Tools.opts.hardTip ? 0 : Tools.opts.size / 6;
+      Tools._blendStroke(ops[Tools.opts.replaceMode] || "color", Tools.color, Tools.opts.opacity / 100, soft);
+    }),
+
+    zoom: {
+      hint: "Click to zoom in, Alt+click to zoom out.",
+      down(p, e) {
+        const s = Editor.clientToScreen(e.clientX, e.clientY);
+        Editor.setZoom(Editor.view.zoom * (e.altKey ? 0.5 : 2), s.x, s.y);
       },
     },
 
