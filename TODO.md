@@ -3,9 +3,9 @@
 Features are compared against Pixlr Editor (not Express). Most important first.
 
 ## Next up
-- [ ] History panel (bottom right, like Pixlr): list of actions, click to jump back
-- [ ] Longer undo: steps past the in-memory buffer spill to disk instead of being
-      dropped; Ctrl+S checkpoints (named versions) you can restore
+- [x] History panel: list of actions, click to jump back
+- [x] Longer undo: shared layer copies, steps past the memory budget spill to disk;
+      Ctrl+S versions you can restore (File > Versions)
 - [ ] Heal (H): spot / soft / object
 - [ ] Spectrum brush color: pick several colors on a band; the stroke fades
       between them as you paint, driven by distance travelled and/or brush
