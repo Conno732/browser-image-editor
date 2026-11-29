@@ -573,6 +573,7 @@ const UI = {
       btn.addEventListener("click", () => btn.closest("dialog").close()));
 
     // Gallery
+    document.getElementById("logo").addEventListener("click", () => { Transform.apply(); UI.openGallery(); });
     document.getElementById("gallery-search").addEventListener("input", () => UI.renderGallery());
     document.getElementById("gallery-new").addEventListener("click", () => {
       document.getElementById("dlg-projects").close();
@@ -781,6 +782,11 @@ const UI = {
         this.renderGallery();
       });
       const open = async () => {
+        if (Editor.projectName === p.name && !Editor.dirty) {
+          document.getElementById("dlg-projects").close();
+          return;
+        }
+        if (Editor.dirty && !confirm("The current document has unsaved changes. Open this project anyway?")) return;
         try {
           await Storage.load(p.name);
           document.getElementById("dlg-projects").close();

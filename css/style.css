@@ -39,7 +39,11 @@ body {
   gap: 4px;
   flex: none;
 }
-#logo { font-weight: 600; margin-right: 10px; color: var(--accent); white-space: nowrap; }
+#logo {
+  font-weight: 600; margin-right: 10px; color: var(--accent); white-space: nowrap;
+  background: none; border: none; border-radius: 5px; padding: 3px 8px; cursor: pointer;
+}
+#logo:hover { background: var(--bg-hover); }
 #doc-title { margin-left: auto; color: var(--text-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 #menus { display: flex; }

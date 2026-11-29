@@ -92,7 +92,8 @@ const Storage = {
         data: l.canvas.toDataURL("image/png"),
       })),
     };
-    return this.putRecord(record, this.thumbnailOf(Editor.flattenToCanvas()));
+    await this.putRecord(record, this.thumbnailOf(Editor.flattenToCanvas()));
+    Editor.dirty = false;
   },
 
   // Gallery entries, newest first. Entries without a thumbnail get one drawn
@@ -172,6 +173,7 @@ const Storage = {
     };
     Editor.selection = null;
     Editor.projectName = name;
+    Editor.dirty = false;
     History.clear();
     Editor.fitView();
     UI.refreshAll();

@@ -14,7 +14,7 @@ window.onerror = function (msg, src, line, col) {
 </script>
 </head>
 <body>
-<header id="menubar"><div id="logo">◧</div><nav id="menus"></nav><div id="doc-title"></div></header>
+<header id="menubar"><button id="logo">◧</button><nav id="menus"></nav><div id="doc-title"></div></header>
 <div id="tool-options"></div>
 <main id="workspace">
   <aside id="toolbar"></aside>
@@ -495,6 +495,22 @@ window.onerror = function (msg, src, line, col) {
       await Storage.save("Saved one");
       const row = (await Storage.list()).find(r => r.name === "Saved one");
       return row && row.thumb.startsWith("data:image/webp") && row.layerCount === 3;
+    });
+    await acheck("logo opens the gallery", async () => {
+      document.getElementById("logo").click();
+      for (let i = 0; i < 50 && !document.querySelector("#projects-list .gallery-card"); i++) await new Promise(r => setTimeout(r, 20));
+      const dlg = document.getElementById("dlg-projects");
+      const ok = dlg.open && document.querySelectorAll("#projects-list .gallery-card").length === 3;
+      dlg.close();
+      return ok;
+    });
+    await acheck("unsaved changes are tracked", async () => {
+      await Storage.save("Saved one");
+      const afterSave = Editor.dirty;
+      Editor.addLayer();
+      const afterEdit = Editor.dirty;
+      await Storage.load("Saved one");
+      return afterSave === false && afterEdit === true && Editor.dirty === false && Editor.doc.layers.length === 3;
     });
     await acheck("gallery renders a card per project and deletes", async () => {
       await UI.openGallery();

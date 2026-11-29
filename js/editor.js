@@ -5,6 +5,7 @@ const Editor = {
   view: { zoom: 1, panX: 0, panY: 0 },
   selection: null,           // { x, y, w, h } in document coords
   projectName: null,
+  dirty: false,              // edits since the last save or load
   canvas: null,
   ctx: null,
   checker: null,
@@ -42,6 +43,7 @@ const Editor = {
     this.doc.layers.push(layer);
     this.selection = null;
     this.projectName = null;
+    this.dirty = false;
     History.clear();
     this.fitView();
     UI.refreshAll();
