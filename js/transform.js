@@ -11,7 +11,8 @@ const Transform = {
   lockAspect: false,
   HANDLES: [[-1, -1], [0, -1], [1, -1], [1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0]],
 
-  begin() {
+  // mode: "transform" (Ctrl+R) or "distort" (Ctrl+K, see distort.js)
+  begin(mode = "transform") {
     if (this.active || !Editor.doc) return;
     const layer = Editor.activeLayer();
     if (!layer || !layer.visible) return;
@@ -25,7 +26,7 @@ const Transform = {
     }
     if (region.w < 1 || region.h < 1) return;
 
-    History.record("Free transform");
+    History.record(mode === "distort" ? "Free distort" : "Free transform");
     const src = Utils.createCanvas(region.w, region.h);
     src.getContext("2d").drawImage(layer.canvas, layer.x - region.x, layer.y - region.y);
     const before = Utils.cloneCanvas(layer.canvas);
@@ -35,11 +36,19 @@ const Transform = {
       layer, before, src, w: region.w, h: region.h,
       cx: region.x + region.w / 2, cy: region.y + region.h / 2,
       sx: 1, sy: 1, angle: 0,
+      mode,
+      quad: mode === "distort" ? [
+        { x: region.x, y: region.y }, { x: region.x + region.w, y: region.y },
+        { x: region.x + region.w, y: region.y + region.h }, { x: region.x, y: region.y + region.h },
+      ] : null,
+      srcData: mode === "distort" ? src.getContext("2d").getImageData(0, 0, region.w, region.h) : null,
+      warp: null,
       selection: Editor.selection ? { ...Editor.selection } : null,
       prevTool: Tools.current === "transform" ? "move" : Tools.current,
     };
     Editor.selection = null;
     Tools.set("transform");
+    if (mode === "distort") UI.setHint(this.readout() + ". Enter applies, Esc cancels.");
   },
 
   apply() {
@@ -72,12 +81,17 @@ const Transform = {
       const c = Utils.createCanvas(Math.max(1, x1 - x0), Math.max(1, y1 - y0));
       const ctx = c.getContext("2d", { willReadFrequently: true });
       ctx.drawImage(layer.canvas, layer.x - x0, layer.y - y0);
-      ctx.imageSmoothingQuality = "high";
-      ctx.translate(t.cx - x0, t.cy - y0);
-      ctx.rotate(t.angle);
-      ctx.scale(t.sx, t.sy);
-      ctx.drawImage(t.src, -t.w / 2, -t.h / 2);
-      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      if (t.mode === "distort") {
+        const warp = Distort.render(t, 1); // full resolution
+        ctx.drawImage(warp.canvas, warp.x - x0, warp.y - y0);
+      } else {
+        ctx.imageSmoothingQuality = "high";
+        ctx.translate(t.cx - x0, t.cy - y0);
+        ctx.rotate(t.angle);
+        ctx.scale(t.sx, t.sy);
+        ctx.drawImage(t.src, -t.w / 2, -t.h / 2);
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+      }
       layer.canvas = c;
       layer.ctx = ctx;
       layer.x = x0;
@@ -87,6 +101,7 @@ const Transform = {
       layer.ctx.drawImage(t.before, 0, 0);
       Editor.selection = t.selection;
       History.undoStack.pop(); // the record made by begin()
+      UI.renderHistory();
     }
     Editor.render();
     UI.refreshLayers();
@@ -109,6 +124,7 @@ const Transform = {
   },
 
   corners(t) {
+    if (t.mode === "distort") return t.quad;
     return [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([hx, hy]) => this.toDoc(t, hx * t.w / 2, hy * t.h / 2));
   },
 
@@ -125,6 +141,7 @@ const Transform = {
 
   hitTest(screen) {
     const t = this.active;
+    if (t.mode === "distort") return Distort.hitTest(t, screen);
     const r = 8 * Editor.dpr;
     const rh = this.rotateHandle(t);
     if (Math.hypot(screen.x - rh.x, screen.y - rh.y) <= r) return { kind: "rotate" };
@@ -144,6 +161,8 @@ const Transform = {
   cursorFor(hit) {
     if (hit.kind === "move") return "move";
     if (hit.kind === "rotate") return "alias";
+    if (hit.kind === "corner" || hit.kind === "edge") return "crosshair";
+    if (hit.kind === "none") return "default";
     const t = this.active;
     const d = this.toDoc(t, hit.hx * t.w / 2, hit.hy * t.h / 2);
     const deg = (Math.atan2(d.y - t.cy, d.x - t.cx) * 180 / Math.PI + 360 + 22.5) % 180;
@@ -158,6 +177,7 @@ const Transform = {
     const hit = this.hitTest(Editor.docToScreen(p.x, p.y));
     Tools.state = {
       hit, p0: p, cx0: t.cx, cy0: t.cy, sx0: t.sx, sy0: t.sy, angle0: t.angle, dragging: true,
+      quad0: t.quad ? t.quad.map(q => ({ ...q })) : null,
       anchor: hit.kind === "scale" ? this.toDoc(t, -hit.hx * t.w / 2, -hit.hy * t.h / 2) : null,
     };
   },
@@ -166,7 +186,9 @@ const Transform = {
     const t = this.active, s = Tools.state;
     if (!t || !s.dragging) return;
     const shift = e && e.shiftKey;
-    if (s.hit.kind === "move") {
+    if (t.mode === "distort") {
+      Distort.drag(t, s, p);
+    } else if (s.hit.kind === "move") {
       t.cx = s.cx0 + p.x - s.p0.x;
       t.cy = s.cy0 + p.y - s.p0.y;
     } else if (s.hit.kind === "rotate") {
@@ -221,9 +243,15 @@ const Transform = {
   },
 
   nudge(dx, dy) {
-    if (!this.active) return;
-    this.active.cx += dx;
-    this.active.cy += dy;
+    const t = this.active;
+    if (!t) return;
+    if (t.mode === "distort") {
+      t.quad = t.quad.map(q => ({ x: q.x + dx, y: q.y + dy }));
+      t.warp = null;
+    } else {
+      t.cx += dx;
+      t.cy += dy;
+    }
     Editor.render();
   },
 
@@ -245,6 +273,7 @@ const Transform = {
   readout() {
     const t = this.active;
     if (!t) return "";
+    if (t.mode === "distort") return "Drag a corner to distort, an edge to move two corners, inside to move";
     const deg = ((t.angle * 180 / Math.PI) % 360 + 540) % 360 - 180;
     return `W ${Math.round(Math.abs(t.sx) * 100)}%  H ${Math.round(Math.abs(t.sy) * 100)}%  ${Math.round(deg)}°`;
   },
@@ -254,6 +283,7 @@ const Transform = {
   // Called by the renderer right after the transformed layer, in doc space.
   drawContent(ctx) {
     const t = this.active;
+    if (t.mode === "distort") { Distort.drawPreview(t, ctx); return; }
     ctx.save();
     ctx.translate(t.cx, t.cy);
     ctx.rotate(t.angle);
@@ -265,6 +295,7 @@ const Transform = {
   drawOverlay(ctx) {
     const t = this.active;
     if (!t) return;
+    if (t.mode === "distort") { Distort.drawOverlay(t, ctx); return; }
     const pts = this.corners(t).map(p => Editor.docToScreen(p.x, p.y));
     ctx.save();
     ctx.lineWidth = 1;

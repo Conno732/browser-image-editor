@@ -70,6 +70,7 @@ const UI = {
         { label: "Paste", shortcut: "Ctrl+V", action: () => UI.pasteFromClipboard() },
         { sep: true },
         { label: "Free Transform", shortcut: "Ctrl+R", action: () => Transform.begin() },
+        { label: "Free Distort", shortcut: "Ctrl+K", action: () => Transform.begin("distort") },
         { sep: true },
         { label: "Select All", shortcut: "Ctrl+A", action: () => Editor.selectAll() },
         { label: "Deselect", shortcut: "Ctrl+D", action: () => Editor.deselect() },
@@ -314,6 +315,7 @@ const UI = {
     add("Delete Layer", () => Editor.deleteLayer());
     add("Merge Down", () => Editor.mergeDown());
     add("Free Transform", () => Transform.begin());
+    add("Free Distort", () => Transform.begin("distort"));
     sep();
     add("Undo", () => History.undo());
     add("Redo", () => History.redo());
@@ -506,6 +508,10 @@ const UI = {
       tip.innerHTML = `<input type="checkbox"${Tools.opts.hardTip ? " checked" : ""}> Hard tip`;
       tip.querySelector("input").addEventListener("change", e => { Tools.opts.hardTip = e.target.checked; });
       bar.appendChild(tip);
+    } else if (t === "transform" && Transform.active && Transform.active.mode === "distort") {
+      addButton("Apply", () => Transform.apply(), true);
+      addButton("Cancel", () => Transform.cancel());
+      addHint(Transform.readout() + " — Enter applies, Esc cancels");
     } else if (t === "transform") {
       addButton("Apply", () => Transform.apply(), true);
       addButton("Cancel", () => Transform.cancel());

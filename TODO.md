@@ -26,7 +26,7 @@ Features are compared against Pixlr Editor (not Express). Most important first.
 ## Layers
 - [x] Free transform (Ctrl+R): move, scale, rotate handles on a layer or selection
 - [x] Drag to reorder in the Layers panel
-- [ ] Free distort (Ctrl+K): perspective corners
+- [x] Free distort (Ctrl+K): perspective corners
 - [ ] Layer masks: add, apply, remove, invert, mask to/from selection
 - [ ] Editable text layers, with alignment
 - [ ] Editable shape layers; bezier path (presets done: rounded rect, triangles, polygon, star, heart, arrow, bubble)

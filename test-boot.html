@@ -77,6 +77,7 @@ window.onerror = function (msg, src, line, col) {
 <script src="js/retouch.js"></script>
 <script src="js/tools.js"></script>
 <script src="js/transform.js"></script>
+<script src="js/distort.js"></script>
 <script src="js/pxz.js"></script>
 <script src="js/colors.js"></script>
 <script src="js/ui.js"></script>
@@ -747,6 +748,49 @@ window.onerror = function (msg, src, line, col) {
     Transform.nudge(5, 0);
     Editor.addLayer();
     return !Transform.active && Editor.doc.layers.length === 2;
+  });
+  check("distort homography maps the square's corners onto the quad", () => {
+    const q = [{ x: 10, y: 20 }, { x: 300, y: 5 }, { x: 260, y: 240 }, { x: 40, y: 200 }];
+    const m = Distort.squareToQuad(q), inv = Distort.invert(m);
+    const map = (M, u, v) => { const w = M[6] * u + M[7] * v + M[8]; return [(M[0] * u + M[1] * v + M[2]) / w, (M[3] * u + M[4] * v + M[5]) / w]; };
+    const corners = [[0, 0], [1, 0], [1, 1], [0, 1]];
+    for (let i = 0; i < 4; i++) {
+      const [x, y] = map(m, ...corners[i]);
+      if (Math.abs(x - q[i].x) > 1e-6 || Math.abs(y - q[i].y) > 1e-6) throw new Error("corner " + i + " -> " + x + "," + y);
+      const [u, v] = map(inv, q[i].x, q[i].y);
+      if (Math.abs(u - corners[i][0]) > 1e-6 || Math.abs(v - corners[i][1]) > 1e-6) throw new Error("inverse " + i);
+    }
+    return true;
+  });
+  check("Ctrl+K free distort: dragging a corner makes a trapezoid, one undo step", () => {
+    setupBlock(); // 100x50 red block at (100,100)
+    const undo = History.undoStack.length;
+    key("k", { ctrlKey: true });
+    const t = Transform.active;
+    if (!t || t.mode !== "distort" || t.quad[1].x !== 200 || t.quad[2].y !== 150) throw new Error("no distort " + JSON.stringify(t && t.quad));
+    // drag the top-right corner 100 px further right
+    Tools.down({ x: 200, y: 100 }, {});
+    Tools.move({ x: 300, y: 100 }, {});
+    Tools.up({ x: 300, y: 100 }, {});
+    if (t.quad[1].x !== 300) throw new Error("corner didn't move");
+    if (alphaAt(280, 103) !== 255) throw new Error("preview missing");
+    key("Enter");
+    if (Transform.active) return false;
+    // top edge now runs to x=300, bottom edge still ends at x=200
+    const ok = alphaAt(280, 103) === 255 && alphaAt(280, 147) === 0 && alphaAt(190, 147) === 255 && alphaAt(105, 125) === 255;
+    return ok && History.undoStack.length === undo + 1 && History.undoStack[History.undoStack.length - 1].label === "Free distort";
+  });
+  check("free distort: an edge handle moves both of its corners; Esc restores", () => {
+    setupBlock();
+    Transform.begin("distort");
+    const t = Transform.active;
+    Tools.down({ x: 150, y: 150 }, {}); // bottom edge midpoint
+    Tools.move({ x: 150, y: 190 }, {});
+    Tools.up({ x: 150, y: 190 }, {});
+    const moved = t.quad[2].y === 190 && t.quad[3].y === 190 && t.quad[0].y === 100;
+    const undo = History.undoStack.length;
+    key("Escape");
+    return moved && !Transform.active && alphaAt(150, 125) === 255 && alphaAt(150, 170) === 0 && History.undoStack.length === undo - 1;
   });
   check("context menu builds", () => {
     UI.openContextMenu(100, 100);

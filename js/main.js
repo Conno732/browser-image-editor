@@ -276,6 +276,7 @@
       const handled = {
         "z": () => e.shiftKey ? History.redo() : History.undo(),
         "r": () => Transform.active ? Transform.apply() : Transform.begin(),
+        "k": () => Transform.active ? Transform.apply() : Transform.begin("distort"),
         "y": () => History.redo(),
         "e": () => e.shiftKey ? UI.openExportDialog() : UI.show("dlg-new"),
         "n": () => UI.show("dlg-new"),
@@ -308,7 +309,7 @@
       }[key];
       if (handled) {
         e.preventDefault();
-        if (!"zyr".includes(key)) Transform.apply(); // save, export etc. see the result
+        if (!"zyrk".includes(key)) Transform.apply(); // save, export etc. see the result
         handled();
       }
       return;
