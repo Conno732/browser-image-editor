@@ -9,12 +9,15 @@ const Brushes = {
   TIPS: [
     ["round", "Round"], ["soft", "Soft round"], ["chalk", "Chalk"], ["charcoal", "Charcoal"],
     ["pencil", "Pencil"], ["spray", "Spray"], ["bristle", "Bristle"], ["square", "Square"],
+    ["flat", "Thin rectangle"],
   ],
   // How each tip turns as it's stamped: randomly, along the stroke, or not.
-  ROTATE: { chalk: "random", pencil: "random", spray: "random", charcoal: "direction", bristle: "direction" },
+  // Square and thin rectangle hold the Angle option (or follow the stroke).
+  ROTATE: { chalk: "random", pencil: "random", spray: "random", charcoal: "direction", bristle: "direction",
+    square: "fixed", flat: "fixed" },
   // Spacing each tip starts with (% of size): hairs and streaks need dense
   // dabs to read as lines, speckled tips look better spread out.
-  SPACING: { round: 10, soft: 10, square: 8, chalk: 22, charcoal: 6, pencil: 12, spray: 30, bristle: 3 },
+  SPACING: { round: 10, soft: 10, square: 8, chalk: 22, charcoal: 6, pencil: 12, spray: 30, bristle: 3, flat: 3 },
   S: 128,
   VARIANTS: 4,
   _masks: new Map(),
@@ -84,6 +87,10 @@ const Brushes = {
     } else if (tip === "square") {
       ctx.fillStyle = "#fff";
       ctx.fillRect(4, 4, S - 8, S - 8);
+    } else if (tip === "flat") {
+      // a thin bar across the tip, like a calligraphy nib
+      ctx.fillStyle = "#fff";
+      ctx.fillRect(2, R - S * 0.09, S - 4, S * 0.18);
     } else if (tip === "chalk") {
       const clumps = this.valueNoise(rand, 9), grain = this.valueNoise(rand, 40);
       perPixel((x, y, u, v) => {
@@ -162,6 +169,6 @@ const Brushes = {
   },
 
   variants(tip) {
-    return tip === "round" || tip === "soft" || tip === "square" ? 1 : this.VARIANTS;
+    return tip === "round" || tip === "soft" || tip === "square" || tip === "flat" ? 1 : this.VARIANTS;
   },
 };

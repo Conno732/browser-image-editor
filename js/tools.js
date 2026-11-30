@@ -39,6 +39,8 @@ const Tools = {
     depth: 0,             // paint depth: lit edge + cast shadow per stroke (0..100)
     brushBlend: "normal", // normal | multiply (marker) | screen (light)
     jitter: 0,            // per-stroke color variation (0..100)
+    tipAngle: 45,         // square / thin rectangle angle, degrees
+    followStroke: false,  // ...or turn with the stroke direction
     tolerance: 30,
     shape: "rectangle",   // see Tools.SHAPES
     corner: 20,           // rounded rectangle radius, % of the short side
@@ -260,8 +262,10 @@ const Tools = {
     const color = s.color;
     const tip = Brushes.tinted(s.tip, Math.floor(s.rand() * Brushes.variants(s.tip)), o.softness, color);
     const mode = Brushes.ROTATE[s.tip];
+    const fixed = o.tipAngle * Math.PI / 180;
     const angle = mode === "random" ? s.rand() * Math.PI * 2
-      : mode === "direction" ? s.angle + (s.rand() - 0.5) * 0.25 : 0;
+      : mode === "direction" ? s.angle + (s.rand() - 0.5) * 0.25
+      : mode === "fixed" ? (o.followStroke ? s.angle + fixed : fixed) : 0;
     const ctx = s.bctx;
     ctx.globalAlpha = Math.max(0.01, o.flow / 100 * (usesFlow ? pressure : 1));
     if (angle) {
