@@ -6,7 +6,9 @@
 // every edit bumps a revision counter, and a snapshot only copies the layers
 // that changed since the last one. That keeps deep history cheap. When the
 // copies held in memory pass a budget, the oldest steps are written to disk
-// (IndexedDB) instead of being dropped, and undo loads them back.
+// (IndexedDB) instead of being dropped, and undo loads them back. Each
+// project's history is also saved with it (after autosaves and before
+// switching documents), so it's still there when the project is reopened.
 const History = {
   undoStack: [],   // states before each action, oldest first; { label, ... } or spilled stubs
   redoStack: [],   // states undone, most recent last
@@ -149,11 +151,12 @@ const History = {
     return done;
   },
 
+  // Start a fresh history (a new or different document). What was saved for
+  // a project stays on disk.
   clear() {
     this.undoStack.length = 0;
     this.redoStack.length = 0;
     this._cache.clear();
-    if (this.diskSteps) this._dropDisk(this.session);
     this.session = Math.random().toString(36).slice(2);
     this.diskSteps = 0;
     this.dropped = 0;
@@ -161,6 +164,19 @@ const History = {
   },
 
   // ---- memory budget and disk ----------------------------------------------------
+  //
+  // On disk (Storage.HISTORY), each stored layer copy is a PNG record
+  // { key, owner, blob }; steps refer to copies by key, so a layer shared by
+  // many steps is stored once. owner is "s:<session>" for copies of a
+  // document that isn't saved yet (removed on the next page load) or
+  // "p:<project>" once that project's history has been saved. A project's
+  // step list is the record "index:<project>".
+
+  _blobKeys: new WeakMap(), // layer copy -> { key, written } of its stored PNG
+
+  _owner() {
+    return Editor.projectName ? "p:" + Editor.projectName : "s:" + this.session;
+  },
 
   // Bytes of distinct layer copies held by in-memory steps.
   memoryUsed() {
@@ -181,7 +197,7 @@ const History = {
     while (this.undoStack.length > this.maxSteps) {
       const old = this.undoStack.shift();
       this.dropped++;
-      if (old.spilled) { this.diskSteps--; this._deleteDisk(old.spilled); }
+      if (old.spilled) this.diskSteps--;
     }
     let used = this.memoryUsed();
     // keep the most recent steps in memory; spill the oldest first
@@ -192,64 +208,141 @@ const History = {
     }
   },
 
-  // Replace a step with a stub and write its layers to disk in the background.
-  _spill(snap) {
-    const key = `${this.session}:${this.seq++}`;
-    const session = this.session;
-    const stub = {
-      spilled: key, label: snap.label,
-      width: snap.width, height: snap.height, active: snap.active, selection: snap.selection,
-      layers: snap.layers.map(({ canvas, ...meta }) => meta),
-      written: null,
+  // Store a layer copy as PNG (once) and return { key, written }.
+  _write(canvas, owner) {
+    let entry = this._blobKeys.get(canvas);
+    if (entry) return entry;
+    const key = owner + ":" + this.session + ":" + (this.seq++);
+    entry = {
+      key,
+      written: (async () => {
+        const blob = await new Promise((res, rej) =>
+          canvas.toBlob(b => b ? res(b) : rej(new Error("could not encode a step")), "image/png"));
+        await Storage.open();
+        const tx = Storage._db.transaction(Storage.HISTORY, "readwrite");
+        tx.objectStore(Storage.HISTORY).put({ key, owner, blob });
+        await Storage._done(tx);
+      })(),
     };
+    entry.written.catch(() => {});
+    this._blobKeys.set(canvas, entry);
+    return entry;
+  },
+
+  // A step as stored: its layers point at stored copies instead of canvases.
+  _stubOf(snap, owner) {
+    if (snap.spilled) return snap;
+    const entries = snap.layers.map(l => this._write(l.canvas, owner));
+    return {
+      spilled: true, label: snap.label,
+      width: snap.width, height: snap.height, active: snap.active, selection: snap.selection,
+      layers: snap.layers.map(({ canvas, ...meta }, i) => ({ ...meta, blob: entries[i].key })),
+      written: Promise.all(entries.map(e => e.written)),
+    };
+  },
+
+  // Replace an in-memory step with its stored form.
+  _spill(snap) {
     this.diskSteps++;
-    stub.written = (async () => {
-      const blobs = await Promise.all(snap.layers.map(l => new Promise((res, rej) =>
-        l.canvas.toBlob(b => b ? res(b) : rej(new Error("could not encode a step")), "image/png"))));
-      await Storage.open();
-      const tx = Storage._db.transaction(Storage.HISTORY, "readwrite");
-      tx.objectStore(Storage.HISTORY).put({ key, session, blobs });
-      await Storage._done(tx);
-    })();
-    stub.written.catch(() => {});
-    return stub;
+    return this._stubOf(snap, this._owner());
   },
 
   async _load(stub) {
     await stub.written;
     await Storage.open();
-    const rec = await Storage._req(Storage._db.transaction(Storage.HISTORY, "readonly")
-      .objectStore(Storage.HISTORY).get(stub.spilled));
-    if (!rec) throw new Error("that step is no longer on disk");
+    const store = Storage._db.transaction(Storage.HISTORY, "readonly").objectStore(Storage.HISTORY);
+    const recs = await Promise.all(stub.layers.map(l => Storage._req(store.get(l.blob))));
     const layers = [];
     for (let i = 0; i < stub.layers.length; i++) {
-      const bmp = await createImageBitmap(rec.blobs[i]);
+      if (!recs[i]) throw new Error("that step is no longer on disk");
+      const bmp = await createImageBitmap(recs[i].blob);
       const canvas = Utils.createCanvas(bmp.width, bmp.height);
       canvas.getContext("2d").drawImage(bmp, 0, 0);
-      layers.push({ ...stub.layers[i], canvas });
+      this._blobKeys.set(canvas, { key: stub.layers[i].blob, written: Promise.resolve() });
+      const { blob, ...meta } = stub.layers[i];
+      layers.push({ ...meta, canvas });
     }
     this.diskSteps--;
-    this._deleteDisk(stub.spilled);
     const { spilled, written, ...rest } = stub;
     return { ...rest, layers };
   },
 
-  _deleteDisk(key) {
-    Storage.open().then(() => {
-      Storage._db.transaction(Storage.HISTORY, "readwrite").objectStore(Storage.HISTORY).delete(key);
-    }).catch(() => {});
-  },
+  // ---- per-project history -----------------------------------------------------------
 
-  // Remove every stored step of a session (or, without one, all of them).
-  _dropDisk(session) {
-    Storage.open().then(() => {
-      const store = Storage._db.transaction(Storage.HISTORY, "readwrite").objectStore(Storage.HISTORY);
+  // Save the open document's history under its project, so it's there the
+  // next time the project is opened. Writes only layer copies not stored yet,
+  // then removes stored copies the project no longer uses.
+  persist() {
+    const name = Editor.projectName;
+    if (!name || !Editor.doc) return Promise.resolve();
+    const owner = "p:" + name;
+    const undo = this.undoStack.map(s => this._stubOf(s, owner));
+    const redo = this.redoStack.map(s => this._stubOf(s, owner));
+    const dropped = this.dropped;
+    const job = async () => {
+      await Promise.all(undo.concat(redo).map(s => s.written));
+      const strip = (s) => ({ label: s.label, width: s.width, height: s.height, active: s.active, selection: s.selection, layers: s.layers });
+      const used = new Set();
+      for (const s of undo.concat(redo)) for (const l of s.layers) used.add(l.blob);
+      await Storage.open();
+      const tx = Storage._db.transaction(Storage.HISTORY, "readwrite");
+      const store = tx.objectStore(Storage.HISTORY);
+      store.put({ key: "index:" + name, owner: "index", undo: undo.map(strip), redo: redo.map(strip), dropped });
       store.openCursor().onsuccess = (e) => {
         const cur = e.target.result;
         if (!cur) return;
-        if (!session || cur.value.session === session) cur.delete();
+        const v = cur.value;
+        if (v.owner !== "index") {
+          if (used.has(v.key)) {
+            if (v.owner !== owner) cur.update({ ...v, owner }); // copies made before the project had a name
+          } else if (v.owner === owner) {
+            cur.delete();
+          }
+        }
         cur.continue();
       };
-    }).catch(() => {});
+      await Storage._done(tx);
+    };
+    this._persisting = (this._persisting || Promise.resolve()).then(job, job);
+    this._persisting.catch(err => UI.setHint("Couldn't save history: " + err.message));
+    return this._persisting;
+  },
+
+  // Load a project's saved history (steps stay on disk until undone into).
+  async loadFor(name) {
+    this.clear();
+    await Storage.open();
+    const idx = await Storage._req(Storage._db.transaction(Storage.HISTORY, "readonly")
+      .objectStore(Storage.HISTORY).get("index:" + name));
+    if (idx) {
+      const stub = (s) => ({ ...s, spilled: true, written: Promise.resolve() });
+      this.undoStack = idx.undo.map(stub);
+      this.redoStack = idx.redo.map(stub);
+      this.dropped = idx.dropped || 0;
+      this.diskSteps = this.undoStack.length + this.redoStack.length;
+    }
+    UI.renderHistory();
+  },
+
+  // Remove a project's saved history.
+  forget(name) {
+    return this._dropWhere(v => v.key === "index:" + name || v.owner === "p:" + name);
+  },
+
+  // On page load: copies of documents that never got saved are no use now.
+  dropUnsaved() {
+    return this._dropWhere(v => typeof v.owner === "string" && v.owner.startsWith("s:"));
+  },
+
+  async _dropWhere(test) {
+    await Storage.open();
+    const tx = Storage._db.transaction(Storage.HISTORY, "readwrite");
+    tx.objectStore(Storage.HISTORY).openCursor().onsuccess = (e) => {
+      const cur = e.target.result;
+      if (!cur) return;
+      if (test(cur.value)) cur.delete();
+      cur.continue();
+    };
+    return Storage._done(tx);
   },
 };

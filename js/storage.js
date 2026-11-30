@@ -182,6 +182,10 @@ const Storage = {
     const record = await this._get(name);
     if (!record) throw new Error("Project not found: " + name);
     const layers = await this._loadLayers(record);
+    // keep the outgoing project's history (captured now, written in the
+    // background; only wait for it when reopening that same project)
+    const leaving = History.persist();
+    if (name === Editor.projectName) await leaving;
     Editor.doc = {
       width: record.width,
       height: record.height,
@@ -192,13 +196,14 @@ const Storage = {
     Editor.projectName = name;
     Editor.dirty = false;
     Autosave.state = "saved";
-    History.clear();
+    await History.loadFor(name);
     Editor.fitView();
     UI.refreshAll();
   },
 
   async remove(name) {
     await this.open();
+    await History.forget(name);
     const tx = this._db.transaction([this.STORE, this.META, this.VERSIONS], "readwrite");
     tx.objectStore(this.STORE).delete(name);
     tx.objectStore(this.META).delete(name);
@@ -310,6 +315,7 @@ const Autosave = {
         }
         await Storage.save(Editor.projectName);
         this.setState(Editor.dirty ? "unsaved" : "saved");
+        History.persist();
       } catch (err) {
         this.setState("failed");
         UI.setHint("Autosave failed: " + err.message);

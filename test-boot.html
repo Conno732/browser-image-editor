@@ -1054,6 +1054,42 @@ window.onerror = function (msg, src, line, col) {
       await Storage.remove(name);
       return rows === 2 && (await Storage.versions(name)).length === 0;
     });
+    await acheck("history survives switching projects and a fresh start", async () => {
+      const ink = () => { const d = Editor.flattenToCanvas().getContext("2d").getImageData(0, 0, 120, 80).data; let n = 0; for (let i = 0; i < d.length; i += 4) if (d[i] < 128) n++; return n; };
+      Editor.newDocument(120, 80, "#ffffff");
+      await Storage.save("Hist A"); Editor.projectName = "Hist A";
+      const states = [ink()];
+      for (let i = 0; i < 3; i++) {
+        History.record("Bar " + i);
+        Editor.activeLayer().ctx.fillStyle = "#000"; Editor.activeLayer().ctx.fillRect(i * 30, 0, 15, 80);
+        states.push(ink());
+      }
+      await Storage.save("Hist A");
+      await History.persist();
+      // leave for another project, then come back
+      Editor.newDocument(50, 50, "#ffffff");
+      await Storage.save("Hist B"); Editor.projectName = "Hist B";
+      await Storage.load("Hist A");
+      const rows = [...document.querySelectorAll("#history-list .history-row")].map(r => r.textContent).join("|");
+      if (rows !== "Start|Bar 0|Bar 1|Bar 2") throw new Error("rows " + rows);
+      if (ink() !== states[3]) throw new Error("reopened state");
+      await History.undo();
+      if (ink() !== states[2]) throw new Error("undo 1 after reopen");
+      await History.persist(); // what the autosave after that undo does
+      // a fresh start: nothing in memory, unsaved leftovers cleaned up
+      History.clear(); History._blobKeys = new WeakMap();
+      await History.dropUnsaved();
+      await History.loadFor("Hist A");
+      if (History.undoStack.length !== 2 || History.redoStack.length !== 1) throw new Error(`stacks ${History.undoStack.length}/${History.redoStack.length}`);
+      await History.undo(); await History.undo();
+      if (ink() !== states[0]) throw new Error("undo to start after restart");
+      await History.redo(); await History.redo(); await History.redo();
+      if (ink() !== states[3]) throw new Error("redo back");
+      await Storage.remove("Hist A"); await Storage.remove("Hist B");
+      await Storage.open();
+      const left = await Storage._req(Storage._db.transaction(Storage.HISTORY, "readonly").objectStore(Storage.HISTORY).getAll());
+      return !left.some(v => v.key === "index:Hist A" || v.owner === "p:Hist A");
+    });
     for (const n of await Storage.names()) await Storage.remove(n);
     write(" ;; DONE");
   })().catch(err => { results.push("FAIL async setup — " + err.message); write(); });

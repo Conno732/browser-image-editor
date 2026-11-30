@@ -36,6 +36,7 @@ const Editor = {
   // ---- document lifecycle ----------------------------------------------
 
   newDocument(w, h, background) {
+    if (this.doc && this.projectName) History.persist(); // captured now, written in the background
     this.doc = { width: w, height: h, layers: [], active: 0, pristine: true };
     const layer = this.createLayer("Background");
     if (background && background !== "transparent") {
