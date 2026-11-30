@@ -29,6 +29,8 @@
       return;
     }
     if (!Editor.doc) return;
+    // painting after using a filter slider: give the keyboard back to the tools
+    if (document.activeElement && document.activeElement.closest("#filter-panel")) document.activeElement.blur();
     pointerDown = true;
     Editor.pointerDown = true;
     Tools.down(Editor.screenToDoc(s.x, s.y), e);
@@ -66,6 +68,7 @@
     Editor.pointerDown = false;
     const s = Editor.clientToScreen(e.clientX, e.clientY);
     Tools.up(Editor.screenToDoc(s.x, s.y), e);
+    if (FilterPanel.isOpen()) Editor.render(); // let the filter preview catch up
   });
 
   canvas.addEventListener("pointerleave", () => {
@@ -348,6 +351,7 @@
         break;
       case "Escape":
         if (Colors.pop) Colors.close();
+        else if (FilterPanel.isOpen()) FilterPanel.close();
         else if (document.querySelector(".context-menu")) UI.closeContextMenu();
         else if (Transform.active) Transform.cancel();
         else if (Tools.current === "crop" && Tools.cropRect) Tools.cancelCrop();

@@ -70,6 +70,7 @@ window.onerror = function (msg, src, line, col) {
 <script src="js/history.js"></script>
 <script src="js/filters.js"></script>
 <script src="js/filters2.js"></script>
+<script src="js/filterpanel.js"></script>
 <script src="js/editor.js"></script>
 <script src="js/storage.js"></script>
 <script src="js/brushes.js"></script>
@@ -661,6 +662,19 @@ window.onerror = function (msg, src, line, col) {
     return layerPx(l, 10, 10).data[0] === 255 && layerPx(l, 140, 10).data[3] === 0;
   });
 
+  check("thin rectangle tip holds its angle", () => {
+    brushReset();
+    Object.assign(Tools.opts, { tip: "flat", size: 60, spacing: 3, tipAngle: 90, followStroke: false });
+    paint("brush", [{ x: 100, y: 100 }, { x: 101, y: 100 }]); // a single upright bar
+    const tall = alphaIn(100, 75) > 200 && alphaIn(100, 125) > 200 && alphaIn(85, 100) === 0;
+    brushReset();
+    Object.assign(Tools.opts, { tip: "flat", size: 60, spacing: 3, tipAngle: 0, followStroke: false });
+    paint("brush", [{ x: 100, y: 100 }, { x: 101, y: 100 }]);
+    const wide = alphaIn(75, 100) > 200 && alphaIn(100, 85) === 0;
+    Object.assign(Tools.opts, { tip: "round", tipAngle: 45 });
+    return tall && wide;
+  });
+
   // Fresh document for the transform checks: a 100x50 red block at (100, 100).
   const setupBlock = () => {
     Editor.newDocument(600, 400, "transparent");
@@ -1089,6 +1103,39 @@ window.onerror = function (msg, src, line, col) {
       await Storage.open();
       const left = await Storage._req(Storage._db.transaction(Storage.HISTORY, "readonly").objectStore(Storage.HISTORY).getAll());
       return !left.some(v => v.key === "index:Hist A" || v.owner === "p:Hist A");
+    });
+    await acheck("filter window previews without changing the layer, then applies", async () => {
+      const frame = () => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+      Editor.newDocument(100, 60, "#ffffff");
+      const l = Editor.activeLayer();
+      const undoBefore = History.undoStack.length;
+      UI.openFilterDialog("brightness-contrast");
+      const panel = document.getElementById("filter-panel");
+      if (!panel || document.querySelector("dialog[open]")) throw new Error("not a floating window");
+      const slider = panel.querySelector("input[type=range]");
+      slider.value = -80; slider.dispatchEvent(new Event("input"));
+      await frame();
+      const prev = FilterPanel.canvasFor(l);
+      if (!prev) throw new Error("no preview");
+      const shown = prev.getContext("2d").getImageData(10, 10, 1, 1).data[0];
+      if (!(shown < 200 && layerPx(l, 10, 10).data[0] === 255)) throw new Error(`preview ${shown}, layer ${layerPx(l, 10, 10).data[0]}`);
+      // paint while it's open: the layer changes for real, the preview catches up
+      History.record("Paint"); l.ctx.fillStyle = "#000"; l.ctx.fillRect(50, 0, 20, 60);
+      if (FilterPanel.canvasFor(l) !== null) throw new Error("stale preview shown");
+      await frame();
+      if (!FilterPanel.canvasFor(l)) throw new Error("preview didn't catch up");
+      // opening another filter replaces the window
+      UI.openFilterDialog("vibrance");
+      if (document.querySelectorAll("#filter-panel").length !== 1 || FilterPanel.key !== "vibrance") throw new Error("two windows");
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+      if (FilterPanel.isOpen()) throw new Error("Esc didn't close");
+      // reopen brightness: it remembers nothing yet (not applied), set and apply
+      UI.openFilterDialog("brightness-contrast");
+      const s2 = document.querySelector("#filter-panel input[type=range]");
+      s2.value = -80; s2.dispatchEvent(new Event("input"));
+      document.querySelector("#filter-panel .fp-apply").click();
+      return !FilterPanel.isOpen() && layerPx(l, 10, 10).data[0] < 200 &&
+        History.undoStack.length === undoBefore + 2 && History.undoStack[History.undoStack.length - 1].label === "Brightness / Contrast";
     });
     for (const n of await Storage.names()) await Storage.remove(n);
     write(" ;; DONE");

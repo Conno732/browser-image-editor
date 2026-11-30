@@ -290,7 +290,7 @@ const Autosave = {
 
   // Wait while the user is mid-gesture, mid-transform or previewing a filter.
   busy() {
-    return Editor.pointerDown || Transform.active || document.getElementById("dlg-filter")?.open;
+    return Editor.pointerDown || Transform.active;
   },
 
   run() {

@@ -413,6 +413,15 @@ const UI = {
       return btn;
     };
 
+    // Angle for square / thin rectangle tips, or let them follow the stroke.
+    const addTipAngle = () => {
+      addSlider("Angle", "tipAngle", 0, 180);
+      const follow = document.createElement("label");
+      follow.innerHTML = `<input type="checkbox"${Tools.opts.followStroke ? " checked" : ""}> Follow stroke`;
+      follow.querySelector("input").addEventListener("change", e => { Tools.opts.followStroke = e.target.checked; });
+      bar.appendChild(follow);
+    };
+
     // Retouch brushes use the brush engine: tip, size, flow and pen pressure.
     const addRetouchOptions = (label, key) => {
       addSelect("Tip", "tip", Brushes.TIPS);
@@ -436,6 +445,7 @@ const UI = {
       addSlider("Opacity", "opacity", 1, 100);
       addSlider("Flow", "flow", 1, 100);
       if (Tools.opts.tip === "round") addSlider("Softness", "softness", 0, 100);
+      if (Brushes.ROTATE[Tools.opts.tip] === "fixed") addTipAngle();
       addSlider("Spacing", "spacing", 1, 100);
       addSelect("Pen pressure", "pressure", [["size", "Size"], ["flow", "Flow"], ["both", "Size + flow"], ["off", "Off"]]);
       if (Tools.current === "brush") {
@@ -1081,97 +1091,10 @@ const UI = {
     }
   },
 
-  // ---- parametric filter dialog with live preview -------------------------------------------
+  // ---- filter window (see filterpanel.js) -------------------------------------------
 
+  // Filters and adjustments open in a floating, non-blocking window.
   openFilterDialog(key) {
-    const def = Filters.defs[key];
-    const layer = Editor.activeLayer();
-    if (!def || !layer) return;
-    const region = Filters.layerRegion(layer, Editor.selection);
-    if (!region) { UI.setHint("Selection does not overlap the active layer."); return; }
-
-    const original = layer.ctx.getImageData(region.x, region.y, region.w, region.h);
-    const values = {};
-    def.params.forEach(p => { values[p.k] = p.v; });
-
-    document.getElementById("filter-title").textContent = def.title;
-    const paramsEl = document.getElementById("filter-params");
-    paramsEl.innerHTML = "";
-
-    let raf = 0;
-    const preview = () => {
-      cancelAnimationFrame(raf);
-      raf = requestAnimationFrame(() => {
-        const copy = new ImageData(new Uint8ClampedArray(original.data), original.width, original.height);
-        const out = def.fn(copy, values) || copy;
-        layer.ctx.putImageData(out, region.x, region.y);
-        Editor.render();
-      });
-    };
-
-    for (const p of def.params) {
-      const row = document.createElement("div");
-      row.className = "filter-param";
-      if (p.type === "color") {
-        row.innerHTML = `<span class="lbl">${p.label}</span><input type="color" value="${p.v}">`;
-        row.querySelector("input").addEventListener("input", (e) => {
-          values[p.k] = e.target.value;
-          preview();
-        });
-      } else {
-        row.innerHTML = `<span class="lbl">${p.label}</span>
-          <input type="range" min="${p.min}" max="${p.max}" step="${p.step}" value="${p.v}">
-          <span class="val">${p.v}</span>`;
-        const input = row.querySelector("input");
-        const val = row.querySelector(".val");
-        input.addEventListener("input", () => {
-          values[p.k] = +input.value;
-          val.textContent = input.value;
-          preview();
-        });
-      }
-      paramsEl.appendChild(row);
-    }
-
-    const dlg = document.getElementById("dlg-filter");
-    const okBtn = document.getElementById("filter-ok");
-    const cancelBtn = document.getElementById("filter-cancel");
-
-    const cleanup = () => {
-      okBtn.onclick = null;
-      cancelBtn.onclick = null;
-      dlg.oncancel = null;
-    };
-    const restoreOriginal = () => {
-      layer.ctx.putImageData(original, region.x, region.y);
-      Editor.render();
-    };
-
-    okBtn.onclick = () => {
-      cancelAnimationFrame(raf);
-      restoreOriginal();                 // put back pristine pixels…
-      History.record(def.title);         // …record them…
-      const copy = new ImageData(new Uint8ClampedArray(original.data), original.width, original.height);
-      const out = def.fn(copy, values) || copy;
-      layer.ctx.putImageData(out, region.x, region.y);   // …then apply for real
-      Editor.render();
-      UI.refreshLayers();
-      cleanup();
-      dlg.close();
-    };
-    cancelBtn.onclick = () => {
-      cancelAnimationFrame(raf);
-      restoreOriginal();
-      cleanup();
-      dlg.close();
-    };
-    dlg.oncancel = () => {               // Esc key
-      cancelAnimationFrame(raf);
-      restoreOriginal();
-      cleanup();
-    };
-
-    preview();
-    dlg.showModal();
+    FilterPanel.open(key);
   },
 };

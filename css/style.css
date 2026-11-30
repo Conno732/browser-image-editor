@@ -428,3 +428,32 @@ dialog.gallery[open] { display: flex; flex-direction: column; }
 .vt-meta { color: var(--text-dim); font-size: 11px; }
 .version-row button { background: var(--bg-panel2); border: 1px solid var(--border); border-radius: 5px; padding: 4px 10px; cursor: pointer; }
 .version-row button.danger:hover { background: #7a3030; }
+
+/* ---------- Floating filter window ---------- */
+#filter-panel {
+  position: fixed; z-index: 850; width: 320px; max-width: 92vw;
+  background: var(--bg-panel2); border: 1px solid var(--border); border-radius: 10px;
+  box-shadow: 0 14px 40px rgba(0,0,0,.55);
+  display: flex; flex-direction: column;
+}
+#filter-panel .fp-head {
+  display: flex; align-items: center; gap: 8px; padding: 8px 8px 8px 14px;
+  border-bottom: 1px solid var(--border); cursor: move; user-select: none; touch-action: none;
+}
+#filter-panel .fp-title { flex: 1; font-weight: 600; }
+#filter-panel .fp-x {
+  width: 26px; height: 26px; border-radius: 6px; border: none; background: none;
+  color: var(--text-dim); font-size: 18px; line-height: 1; cursor: pointer;
+}
+#filter-panel .fp-x:hover { background: #a04040; color: #fff; }
+#filter-panel .fp-body { padding: 10px 14px; display: flex; flex-direction: column; gap: 8px; max-height: 60vh; overflow-y: auto; }
+#filter-panel .fp-foot {
+  display: flex; align-items: center; gap: 6px; padding: 8px 10px; border-top: 1px solid var(--border);
+}
+#filter-panel .fp-foot .spacer { flex: 1; }
+#filter-panel .fp-foot button {
+  background: var(--bg-panel); border: 1px solid var(--border); border-radius: 6px; padding: 4px 10px; cursor: pointer;
+}
+#filter-panel .fp-foot button:hover { background: var(--bg-hover); }
+#filter-panel .fp-foot button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+#filter-panel .fp-toggle { display: flex; align-items: center; gap: 5px; color: var(--text-dim); }

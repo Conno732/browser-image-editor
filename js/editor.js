@@ -553,7 +553,7 @@ const Editor = {
       if (!layer.visible) continue;
       ctx.globalAlpha = layer.opacity;
       ctx.globalCompositeOperation = layer.blend;
-      ctx.drawImage(layer.canvas, layer.x, layer.y);
+      ctx.drawImage(FilterPanel.canvasFor(layer) || layer.canvas, layer.x, layer.y);
       if (Transform.active && Transform.active.layer === layer) Transform.drawContent(ctx);
     }
     ctx.restore();
