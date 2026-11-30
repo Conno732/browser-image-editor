@@ -731,11 +731,16 @@ const UI = {
   },
 
   updateTitle() {
-    const status = { unsaved: " · Unsaved changes", saving: " · Saving…", saved: " · Saved", failed: " · Not saved" };
-    document.getElementById("doc-title").textContent =
-      (Editor.projectName || Editor.suggestedName || "Untitled") +
-      (Editor.doc ? ` — ${Editor.doc.width}×${Editor.doc.height}` : "") +
-      (typeof Autosave !== "undefined" ? status[Autosave.state] || "" : "");
+    const status = { unsaved: "Unsaved changes", saving: "Saving…", saved: "Saved", failed: "Not saved" };
+    const name = Editor.projectName || Editor.suggestedName || "Untitled";
+    const field = document.getElementById("doc-name");
+    if (field && document.activeElement !== field) field.value = name;
+    document.title = name + " — Pixel";
+    const parts = [];
+    if (Editor.doc) parts.push(`${Editor.doc.width}×${Editor.doc.height}`);
+    const st = typeof Autosave !== "undefined" ? status[Autosave.state] : "";
+    if (st) parts.push(st);
+    document.getElementById("doc-title").textContent = parts.join(" · ");
   },
 
   refreshAll() {
@@ -761,6 +766,16 @@ const UI = {
   wireDialogs() {
     document.querySelectorAll("dialog .dlg-cancel").forEach(btn =>
       btn.addEventListener("click", () => btn.closest("dialog").close()));
+
+    // Project name in the top bar: Enter or clicking away renames, Esc reverts.
+    const nameField = document.getElementById("doc-name");
+    nameField.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") { e.preventDefault(); nameField.blur(); }
+      else if (e.key === "Escape") { nameField.value = Editor.projectName || Editor.suggestedName || "Untitled"; nameField.blur(); }
+      e.stopPropagation();
+    });
+    nameField.addEventListener("focus", () => nameField.select());
+    nameField.addEventListener("blur", () => UI.renameProject(nameField.value));
 
     // Gallery
     document.getElementById("logo").addEventListener("click", () => { Transform.apply(); UI.openGallery(); });
@@ -912,6 +927,30 @@ const UI = {
       await Storage.saveVersion(Editor.projectName);
       UI.toast(`Saved "${Editor.projectName}" — version kept (File › Versions)`);
     }).catch(err => UI.toast("Save failed: " + err.message, "error"));
+  },
+
+  // Rename the open project (or name and save a new document).
+  async renameProject(raw) {
+    const name = String(raw || "").trim().replace(/\s+/g, " ").slice(0, 120);
+    const current = Editor.projectName || Editor.suggestedName || "Untitled";
+    if (!Editor.doc || !name || name === current) { UI.updateTitle(); return; }
+    try {
+      if ((await Storage.names()).has(name)) throw new Error(`"${name}" is already used by another project`);
+      if (Editor.projectName) {
+        await Autosave.flush();
+        await History._persisting; // don't let a history save land under the old name
+        await Storage.rename(Editor.projectName, name);
+        Editor.projectName = name;
+      } else {
+        Editor.projectName = name;
+        Editor.dirty = true;
+        await Autosave.flush();
+      }
+      UI.toast(`Renamed to "${name}"`);
+    } catch (err) {
+      UI.toast("Couldn't rename: " + err.message, "error");
+    }
+    UI.updateTitle();
   },
 
   // ---- versions ------------------------------------------------------------------

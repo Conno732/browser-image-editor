@@ -44,7 +44,17 @@ body {
   background: none; border: none; border-radius: 5px; padding: 3px 8px; cursor: pointer;
 }
 #logo:hover { background: var(--bg-hover); }
+#menubar { position: relative; }
 #doc-title { margin-left: auto; color: var(--text-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* project name, centered in the top bar; click to rename */
+#doc-name {
+  position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+  width: min(320px, 30vw); padding: 4px 10px; text-align: center;
+  background: transparent; border: 1px solid transparent; border-radius: 6px;
+  color: var(--text); font-weight: 600; outline: none; user-select: text;
+}
+#doc-name:hover { border-color: var(--border); }
+#doc-name:focus { background: var(--bg); border-color: var(--accent); }
 
 #menus { display: flex; }
 .menu { position: relative; }
@@ -408,8 +418,10 @@ dialog.gallery[open] { display: flex; flex-direction: column; }
 /* ---------- History panel ---------- */
 .history-title { display: flex; justify-content: space-between; border-top: 1px solid var(--border); }
 #history-info { font-weight: 400; text-transform: none; letter-spacing: 0; color: var(--text-dim); }
+#sidebar { min-height: 0; overflow: hidden; }
 #history-list {
-  height: 170px; flex: none; overflow-y: auto; padding: 2px 4px 6px;
+  /* shrinks on short windows instead of pushing the page out of place */
+  flex: 0 1 170px; min-height: 48px; overflow-y: auto; padding: 2px 4px 6px;
   display: flex; flex-direction: column;
 }
 .history-row {

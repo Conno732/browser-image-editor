@@ -215,6 +215,39 @@ const Storage = {
     return this._done(tx);
   },
 
+  // Rename a project, carrying its versions and saved undo history along.
+  async rename(from, to) {
+    await this.open();
+    if (from === to) return;
+    if ((await this.names()).has(to)) throw new Error(`"${to}" already exists`);
+    const record = await this._get(from);
+    if (!record) throw new Error("project not found: " + from);
+    const meta = await this._req(this._db.transaction(this.META, "readonly").objectStore(this.META).get(from));
+    const tx = this._db.transaction([this.STORE, this.META, this.VERSIONS, this.HISTORY], "readwrite");
+    tx.objectStore(this.STORE).put({ ...record, name: to });
+    tx.objectStore(this.STORE).delete(from);
+    if (meta) tx.objectStore(this.META).put({ ...meta, name: to });
+    tx.objectStore(this.META).delete(from);
+    tx.objectStore(this.VERSIONS).index("project").openCursor(IDBKeyRange.only(from)).onsuccess = (e) => {
+      const cur = e.target.result;
+      if (cur) { cur.update({ ...cur.value, project: to }); cur.continue(); }
+    };
+    const hist = tx.objectStore(this.HISTORY);
+    hist.get("index:" + from).onsuccess = (e) => {
+      const idx = e.target.result;
+      if (!idx) return;
+      hist.put({ ...idx, key: "index:" + to });
+      hist.delete("index:" + from);
+    };
+    hist.openCursor().onsuccess = (e) => {
+      const cur = e.target.result;
+      if (!cur) return;
+      if (cur.value.owner === "p:" + from) cur.update({ ...cur.value, owner: "p:" + to });
+      cur.continue();
+    };
+    return this._done(tx);
+  },
+
   // ---- versions (Ctrl+S checkpoints) ----------------------------------------------
 
   // Store the project as it is saved now as a version of it.

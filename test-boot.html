@@ -16,7 +16,7 @@ window.onerror = function (msg, src, line, col) {
 </script>
 </head>
 <body>
-<header id="menubar"><button id="logo">◧</button><nav id="menus"></nav><div id="doc-title"></div></header>
+<header id="menubar"><button id="logo">◧</button><nav id="menus"></nav><input id="doc-name"><div id="doc-title"></div></header>
 <div id="tool-options"></div>
 <main id="workspace">
   <aside id="toolbar"></aside>
@@ -1180,6 +1180,32 @@ window.onerror = function (msg, src, line, col) {
       document.querySelector("#filter-panel .fp-apply").click();
       return !FilterPanel.isOpen() && layerPx(l, 10, 10).data[0] < 200 &&
         History.undoStack.length === undoBefore + 2 && History.undoStack[History.undoStack.length - 1].label === "Brightness / Contrast";
+    });
+    await acheck("naming a project from the top bar renames it with its versions and history", async () => {
+      Editor.newDocument(80, 60, "#ffffff");
+      const field = document.getElementById("doc-name");
+      // an unsaved document takes the name and is saved under it
+      field.focus(); field.value = "My Poster"; field.blur();
+      for (let i = 0; i < 100 && !(await Storage.names()).has("My Poster"); i++) await new Promise(r => setTimeout(r, 20));
+      if (Editor.projectName !== "My Poster" || document.title !== "My Poster — Pixel") throw new Error("not named " + Editor.projectName);
+      History.record("Bar"); Editor.activeLayer().ctx.fillRect(0, 0, 10, 10);
+      await Storage.save("My Poster"); await Storage.saveVersion("My Poster"); await History.persist();
+      // rename it
+      field.focus(); field.value = "Final Poster"; field.blur();
+      for (let i = 0; i < 100 && Editor.projectName !== "Final Poster"; i++) await new Promise(r => setTimeout(r, 20));
+      const names = await Storage.names();
+      if (names.has("My Poster") || !names.has("Final Poster")) throw new Error("names " + [...names]);
+      if ((await Storage.versions("Final Poster")).length !== 1) throw new Error("versions didn't move");
+      await History.loadFor("Final Poster");
+      if (History.undoStack.length !== 1) throw new Error("history didn't move");
+      // a name another project already uses is refused
+      Editor.newDocument(40, 40, "#ffffff"); await Storage.save("Other"); Editor.projectName = "Other";
+      field.focus(); field.value = "Final Poster"; field.blur();
+      await new Promise(r => setTimeout(r, 100));
+      const refused = Editor.projectName === "Other" && field.value === "Other";
+      await Storage.remove("Final Poster"); await Storage.remove("Other");
+      document.querySelectorAll(".toast").forEach(e => e.remove());
+      return refused;
     });
     for (const n of await Storage.names()) await Storage.remove(n);
     write(" ;; DONE");
