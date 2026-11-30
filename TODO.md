@@ -42,7 +42,8 @@ Features are compared against Pixlr Editor (not Express). Most important first.
 - [x] Brush depth (lit edge + cast shadow per stroke), multiply/screen blend, color variation
 - [x] Sharpen mode on the D brush; dodge/burn ranges; sponge saturation/vibrance/temperature
 - [x] Smudge finger painting; color palette with X to cycle
-- [ ] Gradient (G), Liquify (Q), Cutout (K), Frame (N), Pen (P)
+- [x] Liquify (Q): push, grow, shrink, swirl, restore
+- [ ] Gradient (G), Cutout (K), Frame (N), Pen (P)
 - [ ] Focus/Bokeh (J), Disperse (Y)
 - [ ] Brush mirror, scatter; non-contiguous fill
 - [ ] Clone: aligned option, sample all layers

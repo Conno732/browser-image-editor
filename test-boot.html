@@ -78,6 +78,7 @@ window.onerror = function (msg, src, line, col) {
 <script src="js/tools.js"></script>
 <script src="js/transform.js"></script>
 <script src="js/distort.js"></script>
+<script src="js/liquify.js"></script>
 <script src="js/pxz.js"></script>
 <script src="js/colors.js"></script>
 <script src="js/ui.js"></script>
@@ -97,7 +98,7 @@ window.onerror = function (msg, src, line, col) {
   };
 
   check("doc created", () => Editor.doc && Editor.doc.width === 1280 && Editor.doc.layers.length === 1);
-  check("toolbar built", () => document.querySelectorAll(".tool-btn").length === 17);
+  check("toolbar built", () => document.querySelectorAll(".tool-btn").length === 18);
   check("menus built", () => document.querySelectorAll(".menu").length === 8);
   check("add layer", () => { Editor.addLayer(); return Editor.doc.layers.length === 2; });
   check("brush stroke", () => {
@@ -674,6 +675,72 @@ window.onerror = function (msg, src, line, col) {
     const wide = alphaIn(75, 100) > 200 && alphaIn(100, 85) === 0;
     Object.assign(Tools.opts, { tip: "round", tipAngle: 45 });
     return tall && wide;
+  });
+
+  // Liquify on a white page with a black vertical bar (x 95-105) and a dot.
+  const liquifySetup = () => {
+    Editor.newDocument(240, 120, "#ffffff");
+    const l = Editor.activeLayer();
+    l.ctx.fillStyle = "#000"; l.ctx.fillRect(95, 0, 10, 120);
+    l.ctx.beginPath(); l.ctx.arc(190, 60, 10, 0, Math.PI * 2); l.ctx.fill();
+    return l;
+  };
+  const red = (l, x, y) => layerPx(l, x, y).data[0];
+  const holdDabs = (mode, x, y, n, size) => {
+    Object.assign(Tools.opts, { liquifyMode: mode, size, strength: 100 });
+    Tools.set("liquify");
+    Tools.down({ x, y }, {});
+    for (let i = 0; i < n; i++) Liquify.dab(x - Tools.state.layer.x, y - Tools.state.layer.y);
+    Tools.up({ x, y }, {});
+  };
+  check("liquify push drags pixels along", () => {
+    const l = liquifySetup();
+    Object.assign(Tools.opts, { liquifyMode: "push", size: 80, strength: 100 });
+    paint("liquify", [{ x: 100, y: 60 }, { x: 110, y: 60 }, { x: 120, y: 60 }, { x: 130, y: 60 }]);
+    // the bar's middle travels with the brush to about x=130; far from the brush it stays put
+    const row = [...Array(60).keys()].map(i => red(l, 90 + i, 60));
+    const darkest = 90 + row.indexOf(Math.min(...row));
+    if (!(darkest >= 122 && darkest <= 134 && red(l, 100, 60) > 150 && red(l, 100, 5) < 50)) {
+      throw new Error(`bar at ${darkest}, at 100: ${red(l, 100, 60)}, far 100,5: ${red(l, 100, 5)}`);
+    }
+    return true;
+  });
+  check("liquify grow enlarges, shrink reduces", () => {
+    let l = liquifySetup();
+    holdDabs("grow", 190, 60, 15, 60);
+    const grown = red(l, 190 + 13, 60) < 100;
+    l = liquifySetup();
+    holdDabs("shrink", 190, 60, 15, 60);
+    const shrunk = red(l, 190 + 8, 60) > 150 && red(l, 190, 60) < 50;
+    if (!grown || !shrunk) throw new Error(`grown ${grown} shrunk ${shrunk}`);
+    return true;
+  });
+  check("liquify swirl bends a straight line", () => {
+    const l = liquifySetup();
+    holdDabs("swirl-right", 100, 60, 10, 80);
+    // the bar no longer runs straight through the middle
+    return red(l, 100, 40) > 100 || red(l, 100, 80) > 100;
+  });
+  check("liquify restore brings pushed pixels back, across strokes", () => {
+    const l = liquifySetup();
+    const before = [...layerPx(l, 60, 40, 80, 40).data];
+    Object.assign(Tools.opts, { liquifyMode: "push", size: 80, strength: 100 });
+    paint("liquify", [{ x: 100, y: 60 }, { x: 115, y: 60 }, { x: 130, y: 60 }]);
+    paint("liquify", [{ x: 100, y: 40 }, { x: 100, y: 70 }]);
+    holdDabs("restore", 100, 60, 80, 160);
+    const after = layerPx(l, 60, 40, 80, 40).data;
+    let diff = 0; for (let i = 0; i < after.length; i++) diff = Math.max(diff, Math.abs(after[i] - before[i]));
+    if (diff > 12) throw new Error("max diff " + diff);
+    return true;
+  });
+  check("a liquify stroke is one undo step", () => {
+    const l = liquifySetup();
+    const n = History.undoStack.length;
+    Object.assign(Tools.opts, { liquifyMode: "push", size: 60, strength: 100 });
+    paint("liquify", [{ x: 100, y: 60 }, { x: 110, y: 60 }, { x: 120, y: 60 }]);
+    if (History.undoStack.length !== n + 1 || !History.undoStack[n].label.startsWith("Liquify")) return false;
+    History.undo();
+    return red(Editor.activeLayer(), 100, 60) < 50 && red(Editor.activeLayer(), 112, 60) > 200;
   });
 
   // Fresh document for the transform checks: a 100x50 red block at (100, 100).

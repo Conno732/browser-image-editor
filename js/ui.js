@@ -20,11 +20,12 @@ const UI = {
     dodge: '<circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M19.1 4.9L17 7M7 17l-2.1 2.1"/>',
     sponge: '<rect x="4" y="7" width="16" height="11" rx="3"/><circle cx="9" cy="11" r="1"/><circle cx="14" cy="13" r="1.2"/><circle cx="16" cy="10" r=".8"/>',
     colorReplace: '<path d="M15 4l5 5-8 8c-1.5 1.5-4.5 2-8 3 1-3.5 1.5-6.5 3-8z"/><path d="M3 4h4M5 2v4M19 17a2.5 2.5 0 01-4 2"/>',
+    liquify: '<path d="M4 8c3-3 5 3 8 0s5-3 8 0M4 13c3-3 5 3 8 0s5-3 8 0M4 18c3-3 5 3 8 0s5-3 8 0"/>',
     zoom: '<circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21M8 10.5h5M10.5 8v5"/>',
     hand: '<path d="M8 12V6a1.5 1.5 0 013 0v5V4.5a1.5 1.5 0 013 0V11V7a1.5 1.5 0 013 0v6.5l1.5-1.5a1.5 1.5 0 012 2L17 18c-1 1.7-2.5 2.5-4.5 2.5S8.5 19 8 17z"/>',
   },
 
-  toolOrder: ["move", "select", "crop", "brush", "eraser", "fill", "colorReplace", "smudge", "blur",
+  toolOrder: ["move", "select", "crop", "brush", "eraser", "fill", "colorReplace", "liquify", "smudge", "blur",
               "dodge", "sponge", "eyedropper", "text", "shape", "clone", "zoom", "hand"],
   toolNames: {
     move: "Move (V)", select: "Select (M)", crop: "Crop (C)", brush: "Brush (B)",
@@ -32,6 +33,7 @@ const UI = {
     text: "Text (T)", shape: "Shape (U)", clone: "Clone Stamp (S)", hand: "Hand (hold Space)",
     smudge: "Smudge (D cycles Blur, Sharpen, Smudge)", blur: "Blur / Sharpen (D cycles Blur, Sharpen, Smudge)",
     dodge: "Dodge / Burn (O)", sponge: "Sponge / Color (R)", colorReplace: "Color Replace (A)", zoom: "Zoom (Z)",
+    liquify: "Liquify (Q): push, grow, shrink, swirl, restore",
   },
 
   init() {
@@ -479,6 +481,10 @@ const UI = {
       addSlider("Size", "size", 1, 300);
       addSlider("Opacity", "opacity", 1, 100);
       addHint("Alt+click sets the source point");
+    } else if (t === "liquify") {
+      addSelect("Mode", "liquifyMode", Liquify.MODES);
+      addSlider("Size", "size", 4, 400);
+      addSlider("Strength", "strength", 1, 100);
     } else if (t === "smudge") {
       addSlider("Size", "size", 1, 300);
       addSlider("Strength", "strength", 1, 100);

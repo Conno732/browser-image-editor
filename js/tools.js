@@ -55,10 +55,11 @@ const Tools = {
     spongeMode: "saturation", // saturation | vibrance | temperature
     spongeDir: "decrease",    // increase | decrease
     fingerPaint: false,   // smudge starts with the brush color
+    liquifyMode: "push",  // see Liquify.MODES
     replaceMode: "auto",  // auto | hue | saturation | brightness | fill
     hardTip: true,
   },
-  brushLike: ["brush", "eraser", "clone", "smudge", "blur", "dodge", "sponge", "colorReplace"],
+  brushLike: ["brush", "eraser", "clone", "smudge", "blur", "dodge", "sponge", "colorReplace", "liquify"],
   cloneSource: null,      // doc coords
   cropRect: null,         // doc coords, pending crop
   state: {},              // per-gesture scratch
@@ -93,7 +94,7 @@ const Tools = {
     const map = {
       move: "move", hand: "grab", text: "text",
       brush: "none", eraser: "none", clone: "none",
-      smudge: "none", blur: "none", dodge: "none", sponge: "none", colorReplace: "none",
+      smudge: "none", blur: "none", dodge: "none", sponge: "none", colorReplace: "none", liquify: "none",
       zoom: "zoom-in", transform: "default",
       eyedropper: "crosshair", fill: "crosshair",
       select: "crosshair", crop: "crosshair", shape: "crosshair",

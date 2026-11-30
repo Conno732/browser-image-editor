@@ -334,7 +334,7 @@
     const toolKeys = {
       v: "move", m: "select", c: "crop", b: "brush", e: "eraser", f: "fill",
       a: "colorReplace", i: "eyedropper", t: "text", u: "shape", s: "clone",
-      o: "dodge", r: "sponge", z: "zoom",
+      o: "dodge", r: "sponge", z: "zoom", q: "liquify",
     };
     if (toolKeys[key] && !e.altKey) { Tools.set(toolKeys[key]); return; }
 
