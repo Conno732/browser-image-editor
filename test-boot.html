@@ -7,6 +7,8 @@
 <script>
 window.__errors = [];
 window.__noGallery = true;
+// Read a layer's pixels at document coordinates (layers can start outside the document).
+window.layerPx = (layer, x, y, w = 1, h = 1) => layer.ctx.getImageData(x - layer.x, y - layer.y, w, h);
 window.onerror = function (msg, src, line, col) {
   window.__errors.push(msg + " @ " + src + ":" + line + ":" + col);
   return false;
@@ -101,30 +103,30 @@ window.onerror = function (msg, src, line, col) {
     Tools.down({ x: 100, y: 100 }, { altKey: false });
     Tools.move({ x: 200, y: 180 }, {});
     Tools.up({ x: 200, y: 180 }, {});
-    const d = Editor.activeLayer().ctx.getImageData(150, 140, 1, 1).data;
+    const d = layerPx(Editor.activeLayer(), 150, 140, 1, 1).data;
     return d[3] > 0;
   });
   check("undo brush", () => {
     History.undo();
-    const d = Editor.activeLayer().ctx.getImageData(150, 140, 1, 1).data;
+    const d = layerPx(Editor.activeLayer(), 150, 140, 1, 1).data;
     return d[3] === 0;
   });
   check("redo brush", () => {
     History.redo();
-    const d = Editor.activeLayer().ctx.getImageData(150, 140, 1, 1).data;
+    const d = layerPx(Editor.activeLayer(), 150, 140, 1, 1).data;
     return d[3] > 0;
   });
   check("selection + delete", () => {
     Editor.selection = { x: 90, y: 90, w: 200, h: 200 };
     Editor.deleteSelectionContents();
-    const d = Editor.activeLayer().ctx.getImageData(150, 140, 1, 1).data;
+    const d = layerPx(Editor.activeLayer(), 150, 140, 1, 1).data;
     Editor.deselect();
     return d[3] === 0;
   });
   check("flood fill", () => {
     Tools.color = "#00ff00";
     Filters.floodFill(Editor.activeLayer(), 500, 500, "#00ff00", 30, null);
-    const d = Editor.activeLayer().ctx.getImageData(500, 500, 1, 1).data;
+    const d = layerPx(Editor.activeLayer(), 500, 500, 1, 1).data;
     return d[1] === 255;
   });
   check("brightness filter", () => {
@@ -175,18 +177,18 @@ window.onerror = function (msg, src, line, col) {
     Tools.down({ x: 80, y: 150 }, {});
     Tools.move({ x: 130, y: 150 }, {});
     Tools.up({ x: 130, y: 150 }, {});
-    const d = l.ctx.getImageData(110, 150, 1, 1).data;
+    const d = layerPx(l, 110, 150, 1, 1).data;
     if (!(d[0] < 250)) throw new Error("smudge val=" + d[0] + " a=" + d[3]);
     return true;
   });
   check("dodge lightens", () => {
+    Editor.newDocument(300, 200, "#808080");
     const l = Editor.activeLayer();
-    l.ctx.fillStyle = "#808080"; l.ctx.fillRect(0, 0, Editor.doc.width, Editor.doc.height);
     Tools.set("dodge"); Tools.opts.dodgeMode = "dodge"; Tools.opts.size = 40; Tools.opts.exposure = 50;
     Tools.down({ x: 50, y: 50 }, {});
     Tools.move({ x: 150, y: 50 }, {});
     Tools.up({ x: 150, y: 50 }, {});
-    const d = l.ctx.getImageData(100, 50, 1, 1).data;
+    const d = layerPx(l, 100, 50, 1, 1).data;
     return d[0] > 130;
   });
   check("burn darkens", () => {
@@ -195,31 +197,32 @@ window.onerror = function (msg, src, line, col) {
     Tools.down({ x: 50, y: 150 }, {});
     Tools.move({ x: 150, y: 150 }, {});
     Tools.up({ x: 150, y: 150 }, {});
-    const d = l.ctx.getImageData(100, 150, 1, 1).data;
+    const d = layerPx(l, 100, 150, 1, 1).data;
     if (!(d[0] < 126)) throw new Error("burn val=" + d[0] + "," + d[1] + "," + d[2] + " a=" + d[3]);
     return true;
   });
   check("blur brush", () => {
+    Editor.newDocument(300, 200, "#808080");
     const l = Editor.activeLayer();
     l.ctx.fillStyle = "#000"; l.ctx.fillRect(0, 100, Editor.doc.width, 4);
     Tools.set("blur"); Tools.opts.size = 40; Tools.opts.strength = 80;
     Tools.down({ x: 100, y: 102 }, {});
     Tools.move({ x: 120, y: 102 }, {});
     Tools.up({ x: 120, y: 102 }, {});
-    const d = l.ctx.getImageData(110, 102, 1, 1).data;
+    const d = layerPx(l, 110, 102, 1, 1).data;
     return d[0] > 5;
   });
   check("color replace swaps hue, keeps shading and alpha", () => {
+    Editor.newDocument(300, 200, "transparent");
     const l = Editor.activeLayer();
-    l.ctx.clearRect(0, 0, Editor.doc.width, Editor.doc.height);
     l.ctx.fillStyle = "#c03030"; l.ctx.fillRect(0, 0, 100, 60);   // red block, rest transparent
     Tools.set("colorReplace"); Tools.color = "#2040ff"; Tools.opts.replaceMode = "auto";
     Tools.opts.size = 40; Tools.opts.opacity = 100; Tools.opts.hardTip = true;
     Tools.down({ x: 20, y: 30 }, {});
     Tools.move({ x: 140, y: 30 }, {});
     Tools.up({ x: 140, y: 30 }, {});
-    const d = l.ctx.getImageData(50, 30, 1, 1).data;
-    const out = l.ctx.getImageData(130, 30, 1, 1).data;
+    const d = layerPx(l, 50, 30, 1, 1).data;
+    const out = layerPx(l, 130, 30, 1, 1).data;
     if (!(d[2] > d[0] && d[3] === 255 && out[3] === 0)) throw new Error("px=" + [...d] + " out=" + [...out]);
     return true;
   });
@@ -230,7 +233,7 @@ window.onerror = function (msg, src, line, col) {
     Tools.down({ x: 20, y: 230 }, {});
     Tools.move({ x: 180, y: 230 }, {});
     Tools.up({ x: 180, y: 230 }, {});
-    const d = l.ctx.getImageData(100, 230, 1, 1).data;
+    const d = layerPx(l, 100, 230, 1, 1).data;
     if (!(Math.abs(d[0] - d[1]) < 10)) throw new Error("px=" + [...d]);
     return true;
   });
@@ -328,7 +331,7 @@ window.onerror = function (msg, src, line, col) {
     for (const q of pts.slice(1)) Tools.move(q, e || {});
     Tools.up(pts[pts.length - 1], e || {});
   };
-  const alphaIn = (x, y) => Editor.activeLayer().ctx.getImageData(x, y, 1, 1).data[3];
+  const alphaIn = (x, y) => layerPx(Editor.activeLayer(), x, y, 1, 1).data[3];
   const brushReset = () => {
     Editor.newDocument(300, 200, "transparent");
     Object.assign(Tools.opts, { tip: "round", size: 30, opacity: 100, flow: 100, spacing: 10, softness: 0, pressure: "size" });
@@ -357,11 +360,11 @@ window.onerror = function (msg, src, line, col) {
     brushReset();
     Object.assign(Tools.opts, { tip: "chalk", size: 60, flow: 60, spacing: 25 });
     paint("brush", [{ x: 40, y: 100 }, { x: 260, y: 100 }]);
-    const row = Editor.activeLayer().ctx.getImageData(40, 90, 220, 20).data;
+    const row = layerPx(Editor.activeLayer(), 40, 90, 220, 20).data;
     let clear = 0, solid = 0;
     for (let i = 3; i < row.length; i += 4) { if (row[i] < 20) clear++; if (row[i] > 120) solid++; }
     for (let k = 0; k < 4; k++) paint("brush", [{ x: 40, y: 100 }, { x: 260, y: 100 }]);
-    const row2 = Editor.activeLayer().ctx.getImageData(40, 90, 220, 20).data;
+    const row2 = layerPx(Editor.activeLayer(), 40, 90, 220, 20).data;
     let clear2 = 0;
     for (let i = 3; i < row2.length; i += 4) if (row2[i] < 20) clear2++;
     if (!(clear > 100 && solid > 100 && clear2 < clear)) throw new Error(`clear=${clear} solid=${solid} clear2=${clear2}`);
@@ -372,7 +375,7 @@ window.onerror = function (msg, src, line, col) {
       brushReset();
       Object.assign(Tools.opts, { tip, size: 40, flow: 100 });
       paint("brush", [{ x: 60, y: 100 }, { x: 240, y: 100 }]);
-      const d = Editor.activeLayer().ctx.getImageData(60, 80, 180, 40).data;
+      const d = layerPx(Editor.activeLayer(), 60, 80, 180, 40).data;
       let painted = 0;
       for (let i = 3; i < d.length; i += 4) if (d[i] > 0) painted++;
       if (painted < 400) throw new Error(tip + " painted " + painted);
@@ -409,7 +412,7 @@ window.onerror = function (msg, src, line, col) {
       Tools.down({ x: 20, y: 20 }, {});
       Tools.move({ x: 180, y: 180 }, {});
       Tools.up({ x: 180, y: 180 }, {});
-      const a = (x, y) => Editor.activeLayer().ctx.getImageData(x, y, 1, 1).data[3];
+      const a = (x, y) => layerPx(Editor.activeLayer(), x, y, 1, 1).data[3];
       const mid = kind === "bubble" ? a(100, 80) : kind === "right-triangle" ? a(60, 140) : a(100, 110);
       if (mid < 200) throw new Error(kind + " middle empty");
       if (cornerFree.has(kind) && a(23, 23) > 0 && a(177, 23) > 0) throw new Error(kind + " filled top corners");
@@ -451,7 +454,7 @@ window.onerror = function (msg, src, line, col) {
     Object.assign(Tools.opts, { tip: "round", size: 40, flow: 100, spacing: 10, softness: 0, pressure: "size" });
     return l;
   };
-  const px = (x, y) => Editor.activeLayer().ctx.getImageData(x, y, 1, 1).data;
+  const px = (x, y) => layerPx(Editor.activeLayer(), x, y, 1, 1).data;
   check("sharpen increases local contrast", () => {
     retouchSetup(ctx => { ctx.fillStyle = "#606060"; ctx.fillRect(0, 0, 100, 100); ctx.fillStyle = "#a0a0a0"; ctx.fillRect(100, 0, 100, 100); });
     Object.assign(Tools.opts, { blurMode: "sharpen", strength: 60 });
@@ -540,9 +543,9 @@ window.onerror = function (msg, src, line, col) {
     Tools.color = "#808080";
     paint("brush", [{ x: 60, y: 100 }, { x: 240, y: 100 }]);
     Tools.opts.depth = 0;
-    const top = alphaIn(150, 81), topPx = l.ctx.getImageData(150, 81, 1, 1).data[0];
-    const bottomPx = l.ctx.getImageData(150, 119, 1, 1).data[0];
-    const shadow = l.ctx.getImageData(150, 122, 1, 1).data[0];
+    const top = alphaIn(150, 81), topPx = layerPx(l, 150, 81, 1, 1).data[0];
+    const bottomPx = layerPx(l, 150, 119, 1, 1).data[0];
+    const shadow = layerPx(l, 150, 122, 1, 1).data[0];
     if (!(topPx > 0x80 + 20 && bottomPx < 0x80 - 15 && shadow < 0x80 - 10 && top === 255)) {
       throw new Error(`top ${topPx} bottom ${bottomPx} shadow ${shadow}`);
     }
@@ -556,7 +559,7 @@ window.onerror = function (msg, src, line, col) {
     paint("brush", [{ x: 40, y: 100 }, { x: 200, y: 100 }]);
     paint("brush", [{ x: 120, y: 100 }, { x: 260, y: 100 }]);
     Tools.opts.brushBlend = "normal";
-    const once = l.ctx.getImageData(70, 100, 1, 1).data, twice = l.ctx.getImageData(160, 100, 1, 1).data;
+    const once = layerPx(l, 70, 100, 1, 1).data, twice = layerPx(l, 160, 100, 1, 1).data;
     return twice[0] < once[0] - 30 && twice[1] < once[1] - 30;
   });
   check("color variation changes the color per stroke", () => {
@@ -566,7 +569,7 @@ window.onerror = function (msg, src, line, col) {
     const seen = new Set();
     for (let k = 0; k < 6; k++) {
       paint("brush", [{ x: 20 + k * 45, y: 100 }, { x: 30 + k * 45, y: 100 }]);
-      seen.add([...Editor.activeLayer().ctx.getImageData(25 + k * 45, 100, 1, 1).data].join());
+      seen.add([...layerPx(Editor.activeLayer(), 25 + k * 45, 100, 1, 1).data].join());
     }
     Tools.opts.jitter = 0;
     return seen.size >= 4;
@@ -596,6 +599,66 @@ window.onerror = function (msg, src, line, col) {
     const used = History.memoryUsed();
     if (used > perLayer * 16) throw new Error("memory " + used / perLayer + " layers");
     return used >= perLayer * 14;
+  });
+
+  // Content outside the document is kept, just not shown.
+  const flatAlpha = (x, y) => Editor.flattenToCanvas().getContext("2d").getImageData(x, y, 1, 1).data[3];
+  const inkCount = (layer) => {
+    const d = layer.ctx.getImageData(0, 0, layer.canvas.width, layer.canvas.height).data;
+    let n = 0; for (let i = 3; i < d.length; i += 4) if (d[i] > 128) n++; return n;
+  };
+  check("text running past the edge is kept, not clipped", () => {
+    Editor.newDocument(300, 120, "transparent");
+    Editor.addTextLayer({ x: 200, y: 80 }, { text: "WIDE TEXT HERE", size: 40, family: "Arial", color: "#000000", bold: true, italic: false });
+    const t = Editor.activeLayer();
+    if (!(t.x + t.canvas.width > 300)) throw new Error("layer ends at " + (t.x + t.canvas.width));
+    const total = inkCount(t);
+    t.x -= 250; // slide it left: the hidden part comes into view
+    Editor.render();
+    let seen = 0;
+    const d = Editor.flattenToCanvas().getContext("2d").getImageData(0, 0, 300, 120).data;
+    for (let i = 3; i < d.length; i += 4) if (d[i] > 128) seen++;
+    return seen > total * 0.6;
+  });
+  check("brush strokes past the edge are kept", () => {
+    Editor.newDocument(200, 120, "transparent");
+    Object.assign(Tools.opts, { tip: "round", size: 20, flow: 100, opacity: 100, spacing: 10, depth: 0, brushBlend: "normal", jitter: 0 });
+    Tools.color = "#000000";
+    paint("brush", [{ x: 100, y: 60 }, { x: 260, y: 60 }]); // ends 60 px past the right edge
+    const l = Editor.activeLayer();
+    if (layerPx(l, 250, 60).data[3] !== 255) throw new Error("not kept past the edge");
+    l.x -= 100; Editor.render();
+    return flatAlpha(150, 60) === 255 && Editor.flattenToCanvas().width === 200;
+  });
+  check("crop keeps what it cuts off; enlarging the canvas brings it back", () => {
+    Editor.newDocument(200, 100, "transparent");
+    const l = Editor.activeLayer(); l.ctx.fillStyle = "#000"; l.ctx.fillRect(150, 40, 40, 20);
+    Editor.cropTo({ x: 0, y: 0, w: 100, h: 100 });
+    if (flatAlpha(99, 50) !== 0 || Editor.doc.width !== 100) return false;
+    Editor.resizeCanvas(300, 100); // centered: old x=0 is now x=100
+    return flatAlpha(100 + 160, 50) === 255;
+  });
+  check("rotate and flip keep content outside the document", () => {
+    Editor.newDocument(200, 100, "transparent");
+    const l = Editor.activeLayer();
+    l.ctx.fillStyle = "#000"; l.ctx.fillRect(10, 10, 30, 20);
+    l.x = -20; // 20 px of the block hangs off the left edge
+    const before = inkCount(l);
+    Editor.rotate(90); Editor.rotate(-90);
+    const L = Editor.activeLayer();
+    if (inkCount(L) !== before || Editor.doc.width !== 200) throw new Error("rotate lost pixels");
+    if (flatAlpha(5, 15) !== 255 || flatAlpha(25, 15) !== 0) throw new Error("rotate moved it");
+    Editor.flip("h"); Editor.flip("h");
+    return inkCount(Editor.activeLayer()) === before && flatAlpha(5, 15) === 255;
+  });
+  check("fill stays inside the document", () => {
+    Editor.newDocument(100, 100, "transparent");
+    Object.assign(Tools.opts, { size: 20 });
+    paint("brush", [{ x: 50, y: 50 }, { x: 150, y: 50 }]); // grows the layer past the edge
+    const l = Editor.activeLayer();
+    Tools.color = "#ff0000"; Tools.opts.tolerance = 10;
+    Tools.set("fill"); Tools.down({ x: 10, y: 10 }, {});
+    return layerPx(l, 10, 10).data[0] === 255 && layerPx(l, 140, 10).data[3] === 0;
   });
 
   // Fresh document for the transform checks: a 100x50 red block at (100, 100).
@@ -682,7 +745,7 @@ window.onerror = function (msg, src, line, col) {
     Editor.selection = { x: 10, y: 10, w: 30, h: 30 };
     Tools.color = "#0000ff";
     UI.fillSelection();
-    const d = l.ctx.getImageData(20, 20, 1, 1).data;
+    const d = layerPx(l, 20, 20, 1, 1).data;
     Editor.deselect();
     return d[2] === 255;
   });

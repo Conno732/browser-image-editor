@@ -7,12 +7,15 @@ function blendBrush(label, hint, paint) {
     hint,
     down(p) {
       if (!Tools._startStroke(p, label)) return;
+      Tools._room(Tools.state.points, Tools.opts.size);
       paint();
     },
     move(p) {
       const s = Tools.state;
       if (!s.painting) return;
-      s.points.push(Tools._local(p, s.layer));
+      let cur = Tools._local(p, s.layer);
+      if (Tools._room([cur], Tools.opts.size)) cur = Tools._local(p, s.layer);
+      s.points.push(cur);
       paint();
     },
     up() {
@@ -208,6 +211,7 @@ const Tools = {
     if (!erase && !effect && this.opts.depth > 0) {
       s.temp = Utils.createCanvas(s.layer.canvas.width, s.layer.canvas.height);
     }
+    this._room([s.last], this.opts.size);
     this._dab(s.last, this._pressure(e));
     this._compositeBrush();
   },
@@ -228,7 +232,8 @@ const Tools = {
   _brushTo(p, e) {
     const s = this.state;
     if (!s.painting || !s.buffer) return;
-    const cur = this._local(p, s.layer);
+    let cur = this._local(p, s.layer);
+    if (this._room([s.last, cur], this.opts.size)) cur = this._local(p, s.layer);
     const dx = cur.x - s.last.x, dy = cur.y - s.last.y;
     const dist = Math.hypot(dx, dy);
     if (dist < 0.01) return;
@@ -328,6 +333,32 @@ const Tools = {
     ctx.globalCompositeOperation = "source-atop"; // only onto paint that's already there
     ctx.globalAlpha = 0.4 * k;
     ctx.drawImage(s.temp, 0, 0);
+  },
+
+  // Make sure the layer has room around these points (layer space), growing
+  // it and the stroke's scratch canvases when a stroke reaches past its edge;
+  // stored stroke points shift to match. Returns true if the layer grew, in
+  // which case positions computed before the call are stale.
+  _room(pts, pad) {
+    const s = this.state, layer = s.layer;
+    if (!layer || !pts.length) return false;
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const q of pts) {
+      x0 = Math.min(x0, q.x); y0 = Math.min(y0, q.y); x1 = Math.max(x1, q.x); y1 = Math.max(y1, q.y);
+    }
+    pad = Math.ceil(pad) + 2;
+    const names = ["snapshot", "buffer", "temp", "effect"].filter(n => s[n]);
+    const g = Editor.growLayer(layer, { x: x0 - pad, y: y0 - pad, w: x1 - x0 + pad * 2, h: y1 - y0 + pad * 2 },
+      names.map(n => s[n]));
+    if (!g) return false;
+    names.forEach((n, i) => { s[n] = g.canvases[i]; });
+    if (s.buffer) s.bctx = s.buffer.getContext("2d");
+    const seen = new Set();
+    const shift = (q) => { if (q && !seen.has(q)) { seen.add(q); q.x += g.dx; q.y += g.dy; } };
+    (s.points || []).forEach(shift);
+    shift(s.last);
+    shift(s.origin);
+    return true;
   },
 
   _startStroke(p, label) {
@@ -470,11 +501,11 @@ const Tools = {
         const layer = Editor.activeLayer();
         if (!layer) return;
         const local = Tools._local(p, layer);
-        let clip = null;
-        if (Editor.selection) {
-          const s = Utils.roundRect(Editor.selection);
-          clip = { x: s.x - layer.x, y: s.y - layer.y, w: s.w, h: s.h };
-        }
+        // fill inside the selection, or the visible document (layers can extend past it)
+        const s = Editor.selection ? Utils.roundRect(Editor.selection) : { x: 0, y: 0, w: Editor.doc.width, h: Editor.doc.height };
+        const clip = Utils.intersectRect({ x: s.x - layer.x, y: s.y - layer.y, w: s.w, h: s.h },
+          { x: 0, y: 0, w: layer.canvas.width, h: layer.canvas.height });
+        if (!clip) return;
         History.record("Fill");
         const changed = Filters.floodFill(layer, local.x, local.y, Tools.color, Tools.opts.tolerance, clip);
         if (!changed) History.undoStack.pop();
@@ -520,6 +551,8 @@ const Tools = {
           const m = Math.max(Math.abs(dx), Math.abs(dy));
           cur = { x: s.origin.x + Math.sign(dx || 1) * m, y: s.origin.y + Math.sign(dy || 1) * m };
         }
+        // a heart's curves bulge a little past its box
+        if (Tools._room([s.origin, cur], Tools.opts.strokeWidth + Math.abs(cur.x - s.origin.x) * 0.1)) return this.move(p, e);
         const ctx = layer.ctx;
         ctx.save();
         ctx.clearRect(0, 0, layer.canvas.width, layer.canvas.height);
@@ -570,12 +603,14 @@ const Tools = {
           last: start,
           painting: true,
         };
-        Tools.defs.clone._stamp(start);
+        Tools._room([start], Tools.opts.size);
+        Tools.defs.clone._stamp(Tools.state.last);
       },
       move(p) {
         const s = Tools.state;
         if (!s.painting) return;
-        const cur = Tools._local(p, s.layer);
+        let cur = Tools._local(p, s.layer);
+        if (Tools._room([s.last, cur], Tools.opts.size)) cur = Tools._local(p, s.layer);
         // interpolate stamps for a continuous stroke
         const dx = cur.x - s.last.x, dy = cur.y - s.last.y;
         const dist = Math.sqrt(dx * dx + dy * dy);
@@ -616,7 +651,8 @@ const Tools = {
         History.record("Smudge");
         const local = Tools._local(p, layer);
         Tools.state = { layer, last: local, painting: true, carry: 0 };
-        Tools.defs.smudge._capture(local, Tools.opts.fingerPaint);
+        Tools._room([local], Tools.opts.size);
+        Tools.defs.smudge._capture(Tools.state.last, Tools.opts.fingerPaint);
       },
       _size() {
         return Math.max(2, Math.round(Tools.opts.size));
@@ -645,8 +681,10 @@ const Tools = {
       move(p) {
         const s = Tools.state;
         if (!s.painting) return;
-        const layer = s.layer, ctx = layer.ctx;
-        const cur = Tools._local(p, layer);
+        const layer = s.layer;
+        let cur = Tools._local(p, layer);
+        if (Tools._room([s.last, cur], this._size())) cur = Tools._local(p, layer);
+        const ctx = layer.ctx;
         const size = this._size();
         const dx = cur.x - s.last.x, dy = cur.y - s.last.y;
         const dist = Math.hypot(dx, dy);

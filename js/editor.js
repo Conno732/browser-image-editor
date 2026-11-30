@@ -279,14 +279,32 @@ const Editor = {
   addTextLayer(point, opts) {
     if (!this.doc) return;
     History.record("Add text");
-    const layer = this.createLayer(opts.text.split("\n")[0].slice(0, 16) || "Text");
-    const ctx = layer.ctx;
-    ctx.font = `${opts.italic ? "italic " : ""}${opts.bold ? "bold " : ""}${opts.size}px "${opts.family}"`;
-    ctx.fillStyle = opts.color;
-    ctx.textBaseline = "alphabetic";
+    // the layer is sized to the text itself, so text running past the
+    // document edge is kept (just not shown) instead of being cut off
+    const font = `${opts.italic ? "italic " : ""}${opts.bold ? "bold " : ""}${opts.size}px "${opts.family}"`;
     const lines = opts.text.split("\n");
     const lineHeight = opts.size * 1.25;
-    lines.forEach((line, i) => ctx.fillText(line, point.x, point.y + i * lineHeight));
+    const m = Utils.createCanvas(1, 1).getContext("2d");
+    m.font = font;
+    let left = 0, right = 1, top = opts.size, bottom = opts.size * 0.3;
+    lines.forEach((line, i) => {
+      const t = m.measureText(line || " ");
+      left = Math.max(left, t.actualBoundingBoxLeft || 0);
+      right = Math.max(right, t.actualBoundingBoxRight || t.width);
+      if (i === 0) top = Math.max(top * 0.8, t.actualBoundingBoxAscent || opts.size);
+      if (i === lines.length - 1) bottom = Math.max(bottom, t.actualBoundingBoxDescent || 0);
+    });
+    const pad = Math.ceil(opts.size * 0.25) + 2;
+    const x0 = Math.floor(point.x - left - pad), y0 = Math.floor(point.y - top - pad);
+    const w = Math.ceil(left + right + pad * 2), h = Math.ceil(top + (lines.length - 1) * lineHeight + bottom + pad * 2);
+    const layer = this.createLayer(lines[0].slice(0, 16) || "Text", w, h);
+    layer.x = x0;
+    layer.y = y0;
+    const ctx = layer.ctx;
+    ctx.font = font;
+    ctx.fillStyle = opts.color;
+    ctx.textBaseline = "alphabetic";
+    lines.forEach((line, i) => ctx.fillText(line, point.x - x0, point.y - y0 + i * lineHeight));
     this.doc.layers.splice(this.doc.active + 1, 0, layer);
     this.doc.active++;
     this.render();
@@ -317,17 +335,41 @@ const Editor = {
   },
 
   // ---- document transforms ------------------------------------------------------
+  // Layers keep everything, including what hangs outside the document; these
+  // transform each layer whole and the document edge only decides what shows.
 
-  // Bake a layer's x/y offset into a document-sized bitmap (content hanging
-  // outside the document is discarded). Needed before whole-doc transforms.
-  bakeLayer(layer) {
-    if (layer.x === 0 && layer.y === 0 &&
-        layer.canvas.width === this.doc.width && layer.canvas.height === this.doc.height) return;
-    const c = Utils.createCanvas(this.doc.width, this.doc.height);
-    c.getContext("2d").drawImage(layer.canvas, layer.x, layer.y);
+  // Swap a layer's bitmap for a new one at doc position (x, y).
+  _setLayerCanvas(layer, c, x, y) {
     layer.canvas = c;
     layer.ctx = c.getContext("2d", { willReadFrequently: true });
-    layer.x = 0; layer.y = 0;
+    layer.x = Math.round(x);
+    layer.y = Math.round(y);
+  },
+
+  // Grow a layer's bitmap so the rect r (in the layer's own pixel space) fits,
+  // keeping its content, with some margin so a stroke doesn't regrow on every
+  // dab. Stays within one document size beyond each edge. Extra canvases
+  // (a stroke's scratch copies) grow the same way. Returns
+  // { dx, dy, canvases } (the shift added to layer-space coordinates), or
+  // null if nothing changed.
+  growLayer(layer, r, extras = []) {
+    const cw = layer.canvas.width, ch = layer.canvas.height;
+    if (r.x >= 0 && r.y >= 0 && r.x + r.w <= cw && r.y + r.h <= ch) return null;
+    const M = 256, W = this.doc.width, H = this.doc.height;
+    const lx = layer.x, ly = layer.y;
+    const x0 = Math.min(lx, Math.max(-W, Math.floor(lx + r.x) - M));
+    const y0 = Math.min(ly, Math.max(-H, Math.floor(ly + r.y) - M));
+    const x1 = Math.max(lx + cw, Math.min(2 * W, Math.ceil(lx + r.x + r.w) + M));
+    const y1 = Math.max(ly + ch, Math.min(2 * H, Math.ceil(ly + r.y + r.h) + M));
+    if (x0 === lx && y0 === ly && x1 - x0 === cw && y1 - y0 === ch) return null;
+    const dx = lx - x0, dy = ly - y0;
+    const regrow = (src) => {
+      const c = Utils.createCanvas(x1 - x0, y1 - y0);
+      c.getContext("2d").drawImage(src, dx, dy);
+      return c;
+    };
+    this._setLayerCanvas(layer, regrow(layer.canvas), x0, y0);
+    return { dx, dy, canvases: extras.map(regrow) };
   },
 
   cropTo(rect) {
@@ -335,13 +377,7 @@ const Editor = {
     const r = Utils.intersectRect(Utils.roundRect(rect), { x: 0, y: 0, w: this.doc.width, h: this.doc.height });
     if (!r || r.w < 1 || r.h < 1) return;
     History.record("Crop");
-    for (const layer of this.doc.layers) {
-      const c = Utils.createCanvas(r.w, r.h);
-      c.getContext("2d").drawImage(layer.canvas, layer.x - r.x, layer.y - r.y);
-      layer.canvas = c;
-      layer.ctx = c.getContext("2d", { willReadFrequently: true });
-      layer.x = 0; layer.y = 0;
-    }
+    for (const layer of this.doc.layers) { layer.x -= r.x; layer.y -= r.y; }
     this.doc.width = r.w;
     this.doc.height = r.h;
     this.selection = null;
@@ -352,14 +388,13 @@ const Editor = {
   resizeImage(nw, nh) {
     if (!this.doc) return;
     History.record("Image size");
+    const sx = nw / this.doc.width, sy = nh / this.doc.height;
     for (const layer of this.doc.layers) {
-      this.bakeLayer(layer);
-      const c = Utils.createCanvas(nw, nh);
+      const c = Utils.createCanvas(Math.max(1, Math.round(layer.canvas.width * sx)), Math.max(1, Math.round(layer.canvas.height * sy)));
       const ctx = c.getContext("2d");
       ctx.imageSmoothingQuality = "high";
-      ctx.drawImage(layer.canvas, 0, 0, nw, nh);
-      layer.canvas = c;
-      layer.ctx = c.getContext("2d", { willReadFrequently: true });
+      ctx.drawImage(layer.canvas, 0, 0, c.width, c.height);
+      this._setLayerCanvas(layer, c, layer.x * sx, layer.y * sy);
     }
     this.doc.width = nw;
     this.doc.height = nh;
@@ -373,13 +408,7 @@ const Editor = {
     History.record("Canvas size");
     const dx = Math.round((nw - this.doc.width) / 2);
     const dy = Math.round((nh - this.doc.height) / 2);
-    for (const layer of this.doc.layers) {
-      this.bakeLayer(layer);
-      const c = Utils.createCanvas(nw, nh);
-      c.getContext("2d").drawImage(layer.canvas, dx, dy);
-      layer.canvas = c;
-      layer.ctx = c.getContext("2d", { willReadFrequently: true });
-    }
+    for (const layer of this.doc.layers) { layer.x += dx; layer.y += dy; }
     this.doc.width = nw;
     this.doc.height = nh;
     this.selection = null;
@@ -392,20 +421,24 @@ const Editor = {
     History.record("Rotate");
     const w = this.doc.width, h = this.doc.height;
     const swap = deg === 90 || deg === -90;
-    const nw = swap ? h : w, nh = swap ? w : h;
     for (const layer of this.doc.layers) {
-      this.bakeLayer(layer);
-      const c = Utils.createCanvas(nw, nh);
+      const cw = layer.canvas.width, ch = layer.canvas.height;
+      const c = Utils.createCanvas(swap ? ch : cw, swap ? cw : ch);
       const ctx = c.getContext("2d");
-      ctx.translate(nw / 2, nh / 2);
+      let x, y;
+      if (deg === 90) {        // (px, py) -> (h - py, px)
+        ctx.translate(ch, 0); x = h - (layer.y + ch); y = layer.x;
+      } else if (deg === -90) { // (px, py) -> (py, w - px)
+        ctx.translate(0, cw); x = layer.y; y = w - (layer.x + cw);
+      } else {                 // 180: (px, py) -> (w - px, h - py)
+        ctx.translate(cw, ch); x = w - (layer.x + cw); y = h - (layer.y + ch);
+      }
       ctx.rotate(deg * Math.PI / 180);
-      ctx.drawImage(layer.canvas, -w / 2, -h / 2);
-      ctx.setTransform(1, 0, 0, 1, 0, 0); // the context persists on the layer — leave no transform behind
-      layer.canvas = c;
-      layer.ctx = c.getContext("2d", { willReadFrequently: true });
+      ctx.drawImage(layer.canvas, 0, 0);
+      ctx.setTransform(1, 0, 0, 1, 0, 0); // the context persists on the layer
+      this._setLayerCanvas(layer, c, x, y);
     }
-    this.doc.width = nw;
-    this.doc.height = nh;
+    if (swap) { this.doc.width = h; this.doc.height = w; }
     this.selection = null;
     this.fitView();
     UI.refreshAll();
@@ -416,15 +449,14 @@ const Editor = {
     History.record("Flip");
     const w = this.doc.width, h = this.doc.height;
     for (const layer of this.doc.layers) {
-      this.bakeLayer(layer);
-      const c = Utils.createCanvas(w, h);
+      const cw = layer.canvas.width, ch = layer.canvas.height;
+      const c = Utils.createCanvas(cw, ch);
       const ctx = c.getContext("2d");
-      if (axis === "h") { ctx.translate(w, 0); ctx.scale(-1, 1); }
-      else { ctx.translate(0, h); ctx.scale(1, -1); }
+      if (axis === "h") { ctx.translate(cw, 0); ctx.scale(-1, 1); }
+      else { ctx.translate(0, ch); ctx.scale(1, -1); }
       ctx.drawImage(layer.canvas, 0, 0);
-      ctx.setTransform(1, 0, 0, 1, 0, 0); // the context persists on the layer — leave no transform behind
-      layer.canvas = c;
-      layer.ctx = c.getContext("2d", { willReadFrequently: true });
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      this._setLayerCanvas(layer, c, axis === "h" ? w - (layer.x + cw) : layer.x, axis === "v" ? h - (layer.y + ch) : layer.y);
     }
     this.selection = null;
     this.render();
