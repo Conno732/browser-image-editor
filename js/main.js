@@ -84,13 +84,41 @@
 
   // ---- wheel zoom -----------------------------------------------------------
 
+  // A mouse wheel zooms around the pointer, a notch at a time. A touchpad
+  // pinch (or Ctrl+wheel) zooms in proportion to the gesture, and two-finger
+  // touchpad scrolling pans. Touchpads send many small events, so they're
+  // added up and applied once per frame.
+  let wheelZoom = 1, wheelPanX = 0, wheelPanY = 0, wheelAt = null, wheelRaf = 0;
+  const flushWheel = () => {
+    wheelRaf = 0;
+    if (!Editor.doc) return;
+    Editor.view.panX = Math.round(Editor.view.panX - wheelPanX);
+    Editor.view.panY = Math.round(Editor.view.panY - wheelPanY);
+    wheelPanX = wheelPanY = 0;
+    if (wheelZoom !== 1 && wheelAt) Editor.setZoom(Editor.view.zoom * wheelZoom, wheelAt.x, wheelAt.y);
+    else Editor.render();
+    wheelZoom = 1;
+  };
   canvas.addEventListener("wheel", (e) => {
     e.preventDefault();
     if (!Editor.doc) return;
-    const s = Editor.clientToScreen(e.clientX, e.clientY);
-    const factor = e.deltaY < 0 ? 1.12 : 1 / 1.12;
-    Editor.setZoom(Editor.view.zoom * factor, s.x, s.y);
+    const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? canvas.clientHeight : 1;
+    const dx = e.deltaX * unit, dy = e.deltaY * unit;
+    // mouse wheels turn in whole notches (wheelDelta in steps of 120) on one axis
+    const notched = e.deltaX === 0 && e.wheelDeltaY !== 0 && e.wheelDeltaY % 120 === 0;
+    if (e.ctrlKey || notched || e.deltaMode !== 0) {
+      const rate = e.ctrlKey && !notched ? 0.01 : 0.0012; // pinch : wheel (a notch is ~12%)
+      wheelZoom *= Math.exp(-Utils.clamp(dy, -150, 150) * rate);
+      wheelAt = Editor.clientToScreen(e.clientX, e.clientY);
+    } else {
+      wheelPanX += dx * Editor.dpr;
+      wheelPanY += dy * Editor.dpr;
+    }
+    if (!wheelRaf) wheelRaf = requestAnimationFrame(flushWheel);
   }, { passive: false });
+
+  // Ctrl+wheel or a pinch over the panels would zoom the whole page instead.
+  window.addEventListener("wheel", (e) => { if (e.ctrlKey) e.preventDefault(); }, { passive: false });
 
   // ---- resize ------------------------------------------------------------------
 
@@ -287,8 +315,9 @@
         "x": () => Editor.copySelection(true),
         "c": () => Editor.copySelection(false),
         "a": () => Editor.selectAll(),
-        // Pixlr lists Ctrl+D as both Deselect and Duplicate layer.
-        "d": () => Editor.selection ? Editor.deselect() : Editor.duplicateLayer(),
+        // Pixlr lists Ctrl+D as both Deselect and Duplicate layer: deselect
+        // while a selection is showing, otherwise duplicate.
+        "d": () => Editor.selectionOnScreen() ? Editor.deselect() : Editor.duplicateLayer(),
         "j": () => Editor.duplicateLayer(),
         "i": () => Filters.applyDirect("invert"),
         "u": () => UI.openFilterDialog("hue-saturation"),
@@ -309,6 +338,8 @@
       }[key];
       if (handled) {
         e.preventDefault();
+        // holding the keys auto-repeats: only zoom and undo/redo should repeat
+        if (e.repeat && !"zy=+-".includes(key)) return;
         if (!"zyrk".includes(key)) Transform.apply(); // save, export etc. see the result
         handled();
       }

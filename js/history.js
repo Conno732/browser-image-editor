@@ -89,12 +89,16 @@ const History = {
   // ---- actions -------------------------------------------------------------------
 
   // Call BEFORE mutating the document.
-  record(label) {
+  // viewOnly: a step that doesn't change the pixels (a selection), so
+  // there's nothing new to save.
+  record(label, viewOnly = false) {
     if (!Editor.doc) return;
     Transform.apply(); // any other edit bakes a pending transform first
-    Editor.doc.pristine = false;
-    Editor.dirty = true;
-    Autosave.schedule();
+    if (!viewOnly) {
+      Editor.doc.pristine = false;
+      Editor.dirty = true;
+      Autosave.schedule();
+    }
     this.undoStack.push(this.snapshot(label || "Edit"));
     this.redoStack.length = 0;
     this._trim();

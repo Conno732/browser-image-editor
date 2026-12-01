@@ -437,7 +437,7 @@ const Tools = {
     select: {
       hint: "Drag to select. Ctrl+D deselects, Del clears contents.",
       down(p) {
-        Tools.state = { start: p, selecting: true };
+        Tools.state = { start: p, selecting: true, prev: Editor.selection };
         Editor.selection = null;
         Editor.render();
       },
@@ -452,6 +452,9 @@ const Tools = {
       up() {
         const s = Editor.selection;
         if (s && (s.w < 2 || s.h < 2)) Editor.selection = null;
+        if (Tools.state.selecting) {
+          Editor.commitSelection(Tools.state.prev, Tools.opts.selectShape === "ellipse" ? "Ellipse select" : "Rectangle select");
+        }
         Tools.state = {};
         Editor.render();
       },

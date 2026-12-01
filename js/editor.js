@@ -321,13 +321,40 @@ const Editor = {
 
   selectAll() {
     if (!this.doc) return;
+    const prev = this.selection;
     this.selection = { x: 0, y: 0, w: this.doc.width, h: this.doc.height };
+    this.commitSelection(prev, "Select all");
     this.render();
   },
 
   deselect() {
+    const prev = this.selection;
     this.selection = null;
+    this.commitSelection(prev, "Deselect");
     this.render();
+  },
+
+  // Make a finished selection change (prev -> the current selection) one
+  // step in the history, so undo brings the old selection back.
+  commitSelection(prev, label) {
+    const cur = this.selection;
+    if (!this.doc || this.sameSelection(prev, cur)) return;
+    this.selection = prev; // the step records the state before the change
+    History.record(label || (cur ? "Select" : "Deselect"), true);
+    this.selection = cur;
+  },
+
+  // Is any of the selection inside the visible part of the view?
+  selectionOnScreen() {
+    const s = this.selection;
+    if (!s) return false;
+    const r = this.docToScreenRect(s);
+    return r.x < this.canvas.width && r.y < this.canvas.height && r.x + r.w > 0 && r.y + r.h > 0;
+  },
+
+  sameSelection(a, b) {
+    if (!a || !b) return !a && !b;
+    return a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h && a.poly === b.poly;
   },
 
   deleteSelectionContents() {
@@ -547,8 +574,8 @@ const Editor = {
     const cw = this.canvas.width, ch = this.canvas.height;
     const zoom = Math.min(1, (cw * 0.92) / this.doc.width, (ch * 0.92) / this.doc.height);
     this.view.zoom = zoom;
-    this.view.panX = (cw - this.doc.width * zoom) / 2;
-    this.view.panY = (ch - this.doc.height * zoom) / 2;
+    this.view.panX = Math.round((cw - this.doc.width * zoom) / 2);
+    this.view.panY = Math.round((ch - this.doc.height * zoom) / 2);
     this.render();
     UI.updateStatus();
   },
@@ -559,8 +586,8 @@ const Editor = {
     const cw = this.canvas.width, ch = this.canvas.height;
     const zoom = Utils.clamp(Math.max(cw / this.doc.width, ch / this.doc.height), 0.02, 32);
     this.view.zoom = zoom;
-    this.view.panX = (cw - this.doc.width * zoom) / 2;
-    this.view.panY = (ch - this.doc.height * zoom) / 2;
+    this.view.panX = Math.round((cw - this.doc.width * zoom) / 2);
+    this.view.panY = Math.round((ch - this.doc.height * zoom) / 2);
     this.render();
     UI.updateStatus();
   },
@@ -570,8 +597,9 @@ const Editor = {
     const cx = centerScreenX !== undefined ? centerScreenX : this.canvas.width / 2;
     const cy = centerScreenY !== undefined ? centerScreenY : this.canvas.height / 2;
     const factor = zoom / this.view.zoom;
-    this.view.panX = cx - (cx - this.view.panX) * factor;
-    this.view.panY = cy - (cy - this.view.panY) * factor;
+    // whole screen pixels, so the picture doesn't shimmer between steps
+    this.view.panX = Math.round(cx - (cx - this.view.panX) * factor);
+    this.view.panY = Math.round(cy - (cy - this.view.panY) * factor);
     this.view.zoom = zoom;
     this.render();
     UI.updateStatus();
@@ -624,6 +652,7 @@ const Editor = {
     ctx.rect(sx, sy, sw, sh);
     ctx.clip();
     ctx.imageSmoothingEnabled = v.zoom < 1;
+    ctx.imageSmoothingQuality = "medium"; // mipmapped: no sparkle when zoomed out
     ctx.setTransform(v.zoom, 0, 0, v.zoom, v.panX, v.panY);
     for (const layer of this.doc.layers) {
       if (!layer.visible) continue;

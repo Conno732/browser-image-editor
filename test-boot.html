@@ -967,13 +967,53 @@ window.onerror = function (msg, src, line, col) {
     Transform.cancel();
     return lifted && selAlpha(40, 150) === 255 && Editor.selection && !!Editor.selection.poly;
   });
-  check("lasso selection survives undo", () => {
+  check("selecting and deselecting are undo steps", () => {
     Editor.newDocument(200, 200, "#ffffff");
     Lasso.select([{ x: 10, y: 10 }, { x: 190, y: 190 }, { x: 10, y: 190 }]);
     Editor.deleteSelectionContents();
     Editor.deselect();
-    History.undo();
-    return selAlpha(40, 150) === 255 && Editor.selection && Editor.selection.poly.length === 3;
+    const labels = History.undoStack.map(s => s.label).slice(-3).join("|");
+    if (labels !== "Lasso select|Delete selection|Deselect") return false;
+    History.undo(); // deselect
+    if (!Editor.selection || Editor.selection.poly.length !== 3 || selAlpha(40, 150) !== 0) return false;
+    History.undo(); // delete
+    if (selAlpha(40, 150) !== 255 || !Editor.selection) return false;
+    History.undo(); // the lasso
+    if (Editor.selection) return false;
+    History.redo();
+    const back = Editor.selection && Editor.selection.poly.length === 3;
+    const n = History.undoStack.length;
+    Editor.deselect(); Editor.deselect(); // the second one changes nothing
+    Tools.set("select");
+    Tools.down({ x: 5, y: 5 }, {}); Tools.up({ x: 5, y: 5 }, {}); // a click with nothing selected
+    const steps = History.undoStack.length - n;
+    Tools.down({ x: 20, y: 20 }, {}); Tools.move({ x: 80, y: 80 }, {}); Tools.up({ x: 80, y: 80 }, {});
+    const last = History.undoStack[History.undoStack.length - 1].label;
+    return back && steps === 1 && last === "Rectangle select";
+  });
+  check("Ctrl+D deselects a visible selection, otherwise duplicates; repeats are ignored", () => {
+    Editor.newDocument(200, 200, "#ffffff");
+    Editor.fitView();
+    const ctrlD = (repeat) => window.dispatchEvent(new KeyboardEvent("keydown", { key: "d", ctrlKey: true, repeat }));
+    Editor.selectAll();
+    ctrlD(false); ctrlD(true); // a held key: deselect only
+    if (Editor.selection || Editor.doc.layers.length !== 1) return false;
+    ctrlD(false);
+    if (Editor.doc.layers.length !== 2) return false;
+    Editor.selection = { x: 10, y: 10, w: 20, h: 20 };
+    Editor.view.panX = -100000; // selection scrolled out of view
+    ctrlD(false);
+    Editor.fitView();
+    return Editor.doc.layers.length === 3 && !!Editor.selection;
+  });
+  check("Esc cancels a polygon and keeps the old selection", () => {
+    Editor.newDocument(200, 200, "#ffffff");
+    Editor.selectAll();
+    Tools.opts.lassoMode = "polygon";
+    Tools.set("lasso");
+    Tools.down({ x: 10, y: 10 }, { detail: 1 }); Tools.up({ x: 10, y: 10 }, {});
+    Lasso.cancel();
+    return Editor.selection && Editor.selection.w === 200;
   });
   check("twirl runs", () => {
     const img = new ImageData(20, 20);
@@ -1296,6 +1336,23 @@ window.onerror = function (msg, src, line, col) {
       await Storage.open();
       const left = await Storage._req(Storage._db.transaction(Storage.HISTORY, "readonly").objectStore(Storage.HISTORY).getAll());
       return !left.some(v => v.key === "index:Hist A" || v.owner === "p:Hist A");
+    });
+    await acheck("wheel: notches and pinches zoom smoothly, touchpad scrolling pans", async () => {
+      Editor.newDocument(400, 300, "#ffffff");
+      Editor.fitView();
+      const frame = () => new Promise(r => requestAnimationFrame(() => setTimeout(r, 0)));
+      const wheel = (o) => Editor.canvas.dispatchEvent(new WheelEvent("wheel", Object.assign({ clientX: 300, clientY: 200, cancelable: true }, o)));
+      await frame();
+      const z0 = Editor.view.zoom;
+      for (let i = 0; i < 20; i++) wheel({ deltaY: -2, ctrlKey: true }); // a pinch: many tiny steps
+      await frame();
+      const pinch = Editor.view.zoom / z0; // ~exp(0.4) = 1.49
+      const z1 = Editor.view.zoom, px = Editor.view.panX;
+      wheel({ deltaX: 30, deltaY: 0 }); // two-finger sideways scroll
+      await frame();
+      const panned = Editor.view.panX < px && Editor.view.zoom === z1;
+      const whole = Number.isInteger(Editor.view.panX) && Number.isInteger(Editor.view.panY);
+      return pinch > 1.4 && pinch < 1.6 && panned && whole;
     });
     await acheck("filter window previews without changing the layer, then applies", async () => {
       const frame = () => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
