@@ -80,6 +80,7 @@ window.onerror = function (msg, src, line, col) {
 <script src="js/distort.js"></script>
 <script src="js/liquify.js"></script>
 <script src="js/lasso.js"></script>
+<script src="js/wand.js"></script>
 <script src="js/pxz.js"></script>
 <script src="js/colors.js"></script>
 <script src="js/ui.js"></script>
@@ -99,7 +100,7 @@ window.onerror = function (msg, src, line, col) {
   };
 
   check("doc created", () => Editor.doc && Editor.doc.width === 1280 && Editor.doc.layers.length === 1);
-  check("toolbar built", () => document.querySelectorAll(".tool-btn").length === 19);
+  check("toolbar built", () => document.querySelectorAll(".tool-btn").length === 20);
   check("menus built", () => document.querySelectorAll(".menu").length === 8);
   check("add layer", () => { Editor.addLayer(); return Editor.doc.layers.length === 2; });
   check("brush stroke", () => {
@@ -1005,6 +1006,86 @@ window.onerror = function (msg, src, line, col) {
     ctrlD(false);
     Editor.fitView();
     return Editor.doc.layers.length === 3 && !!Editor.selection;
+  });
+  // Magic wand: two red squares on white, 30 px apart.
+  const wandDoc = () => {
+    Editor.newDocument(200, 120, "#ffffff");
+    const ctx = Editor.activeLayer().ctx;
+    ctx.fillStyle = "#ff0000";
+    ctx.fillRect(20, 20, 50, 50);
+    ctx.fillRect(100, 20, 50, 50);
+    Object.assign(Tools.opts, { tolerance: 20, wandContiguous: true, wandAll: false });
+    Tools.set("wand");
+  };
+  const wandClick = (x, y, e = {}) => { Tools.down({ x, y }, e); Tools.up({ x, y }, e); };
+  check("magic wand selects the connected color; non-contiguous takes every match", () => {
+    wandDoc();
+    wandClick(30, 30);
+    let s = Editor.selection;
+    if (!s || s.x !== 20 || s.y !== 20 || s.w !== 50 || s.h !== 50 || s.rects) return false;
+    Tools.opts.wandContiguous = false;
+    wandClick(30, 30);
+    s = Editor.selection;
+    if (!s || s.x !== 20 || s.w !== 130 || s.rects.length !== 8 || s.edges.length !== 32) return false;
+    Editor.deleteSelectionContents(); // both squares, not the white between them
+    return selAlpha(30, 30) === 0 && selAlpha(120, 40) === 0 && selAlpha(85, 40) === 255 &&
+      History.undoStack.some(h => h.label === "Magic wand");
+  });
+  check("magic wand: Shift adds, Alt subtracts, tolerance widens, Invert flips", () => {
+    wandDoc();
+    wandClick(30, 30);
+    wandClick(120, 40, { shiftKey: true });
+    if (!Editor.selection || Editor.selection.w !== 130 || !Editor.selection.rects) return false;
+    wandClick(30, 30, { altKey: true });
+    let s = Editor.selection;
+    if (!s || s.x !== 100 || s.w !== 50 || s.rects) return false;
+    Sel.invert(); // everything but the right square
+    s = Editor.selection;
+    if (!s || s.x !== 0 || s.w !== 200 || !s.rects) return false;
+    Tools.color = "#0000ff";
+    UI.fillSelection();
+    if (selRed(120, 40) !== 255 || selRed(30, 30) !== 0 || selRed(5, 5) !== 0) return false;
+    // a near-red patch joins the red square only when tolerance allows
+    wandDoc();
+    const ctx = Editor.activeLayer().ctx;
+    ctx.fillStyle = "#e60a0a";
+    ctx.fillRect(70, 20, 10, 50);
+    wandClick(30, 30);
+    if (Editor.selection.w !== 50) return false;
+    Tools.opts.tolerance = 40;
+    wandClick(30, 30);
+    return Editor.selection.w === 60;
+  });
+  check("wand selections work with transparent layers, brushes and all-layers sampling", () => {
+    wandDoc();
+    Editor.addLayer(); // empty layer on top
+    wandClick(30, 30); // active layer is all transparent: selects everything
+    if (!Editor.selection || Editor.selection.w !== 200 || Editor.selection.h !== 120) return false;
+    Tools.opts.wandAll = true;
+    wandClick(30, 30); // now sees the red square below
+    const s = Editor.selection;
+    if (!s || s.x !== 20 || s.w !== 50) return false;
+    // ring selection (a hole): square minus its middle
+    Tools.opts.selectShape = "rect";
+    Tools.set("select");
+    Tools.down({ x: 35, y: 35 }, { altKey: true }); Tools.move({ x: 55, y: 55 }, {}); Tools.up({ x: 55, y: 55 }, {});
+    if (!Editor.selection || !Editor.selection.rects) return false;
+    Tools.color = "#00ff00";
+    UI.fillSelection(); // on the top layer
+    const top = Editor.activeLayer();
+    return layerPx(top, 25, 25, 1, 1).data[1] === 255 && layerPx(top, 45, 45, 1, 1).data[3] === 0 &&
+      layerPx(top, 80, 45, 1, 1).data[3] === 0;
+  });
+  check("Shift+lasso adds to the selection", () => {
+    Editor.newDocument(200, 200, "#ffffff");
+    Editor.selection = { x: 10, y: 10, w: 40, h: 40 };
+    Tools.opts.lassoMode = "free";
+    Tools.set("lasso");
+    Tools.down({ x: 100, y: 100 }, { shiftKey: true });
+    [[160, 100], [160, 160], [100, 160]].forEach(([x, y]) => Tools.move({ x, y }, {}));
+    Tools.up({ x: 100, y: 160 }, {});
+    const s = Editor.selection;
+    return s && s.x === 10 && s.w === 150 && s.h === 150 && !!s.rects;
   });
   check("Esc cancels a polygon and keeps the old selection", () => {
     Editor.newDocument(200, 200, "#ffffff");

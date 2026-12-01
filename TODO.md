@@ -34,8 +34,9 @@ Features are compared against Pixlr Editor (not Express). Most important first.
 
 ## Selection
 - [x] Ellipse marquee (M, Shape option); lasso (L): freehand and polygon
-- [ ] Magnetic lasso; magic wand (W)
-- [ ] Add / subtract / new modes
+- [x] Magic wand (W): tolerance, contiguous, all layers
+- [ ] Magnetic lasso
+- [x] Add (Shift) and subtract (Alt) with marquee, lasso and wand; Invert Selection (Edit menu)
 - [ ] Invert selection (Ctrl+I in Pixlr), save/restore selection, select layer pixels
 
 ## Tools

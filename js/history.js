@@ -285,7 +285,9 @@ const History = {
     const unnamed = "s:" + this.session;
     const job = async () => {
       await Promise.all(undo.concat(redo).map(s => s.written));
-      const strip = (s) => ({ label: s.label, width: s.width, height: s.height, active: s.active, selection: s.selection, layers: s.layers });
+      // very detailed wand selections aren't worth their size in every stored step
+      const sel = (s) => s.selection && s.selection.rects && s.selection.rects.length + s.selection.edges.length > 80000 ? null : s.selection;
+      const strip = (s) => ({ label: s.label, width: s.width, height: s.height, active: s.active, selection: sel(s), layers: s.layers });
       const used = new Set();
       for (const s of undo.concat(redo)) for (const l of s.layers) used.add(l.blob);
       await Storage.open();

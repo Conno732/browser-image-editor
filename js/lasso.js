@@ -8,7 +8,8 @@ const Lasso = {
 
   // Make a selection from an outline, or clear it if the outline is too
   // small, as one history step. prev: the selection before the gesture.
-  select(points, prev = Editor.selection) {
+  // mode: "new", or "add" / "subtract" (Shift / Alt) against prev.
+  select(points, prev = Editor.selection, mode = "new") {
     Editor.selection = null;
     if (points.length >= 3) {
       const xs = points.map(p => p.x), ys = points.map(p => p.y);
@@ -18,7 +19,12 @@ const Lasso = {
         { x: 0, y: 0, w: Editor.doc.width, h: Editor.doc.height });
       if (box && box.w >= 2 && box.h >= 2) Editor.selection = { ...box, poly: points.map(p => ({ x: p.x, y: p.y })) };
     }
-    Editor.commitSelection(prev, Editor.selection ? "Lasso select" : "Deselect");
+    if (mode !== "new") {
+      if (Editor.selection) { Sel.apply(Sel.toMask(Editor.selection), mode, "Lasso select", prev); return; }
+      Editor.selection = prev; // nothing drawn: leave things as they were
+    } else {
+      Editor.commitSelection(prev, Editor.selection ? "Lasso select" : "Deselect");
+    }
     Editor.render();
     UI.renderToolOptions();
   },
@@ -44,9 +50,9 @@ const Lasso = {
   // Polygon in progress?
   pending() { return Tools.current === "lasso" && !!Tools.state.poly; },
   finish() {
-    const { poly, prev } = Tools.state;
+    const { poly, prev, mode } = Tools.state;
     Tools.state = {};
-    if (poly) this.select(poly, prev);
+    if (poly) this.select(poly, prev, mode);
   },
   // Drop the polygon in progress and put the old selection back.
   cancel() {
@@ -95,12 +101,12 @@ const Lasso = {
 };
 
 Tools.defs.lasso = {
-  hint: "Freehand: drag around an area. Polygon: click corners, then click the first point, double-click or press Enter.",
+  hint: "Freehand: drag around an area. Polygon: click corners, then click the first point, double-click or press Enter. Shift adds, Alt subtracts.",
   down(p, e) {
     if (Tools.opts.lassoMode === "polygon") {
       const s = Tools.state;
       if (!s.poly) {
-        Tools.state = { poly: [{ x: p.x, y: p.y }], hover: p, prev: Editor.selection };
+        Tools.state = { poly: [{ x: p.x, y: p.y }], hover: p, prev: Editor.selection, mode: Sel.modeOf(e) };
         Editor.selection = null;
       } else if ((e && e.detail >= 2) || Lasso.nearStart(p)) {
         Lasso.finish();
@@ -112,7 +118,7 @@ Tools.defs.lasso = {
       UI.renderToolOptions();
       return;
     }
-    Tools.state = { trace: [{ x: p.x, y: p.y }], prev: Editor.selection };
+    Tools.state = { trace: [{ x: p.x, y: p.y }], prev: Editor.selection, mode: Sel.modeOf(e) };
     Editor.selection = null;
     Editor.render();
   },
@@ -135,6 +141,6 @@ Tools.defs.lasso = {
     const s = Tools.state;
     if (!s.trace) return; // polygon: keep collecting points
     Tools.state = {};
-    Lasso.select(s.trace, s.prev);
+    Lasso.select(s.trace, s.prev, s.mode);
   },
 };

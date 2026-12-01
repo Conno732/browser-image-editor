@@ -362,7 +362,7 @@
       return;
     }
     const toolKeys = {
-      v: "move", m: "select", l: "lasso", c: "crop", b: "brush", e: "eraser", f: "fill",
+      v: "move", m: "select", l: "lasso", w: "wand", c: "crop", b: "brush", e: "eraser", f: "fill",
       a: "colorReplace", i: "eyedropper", t: "text", u: "shape", s: "clone",
       o: "dodge", r: "sponge", z: "zoom", q: "liquify",
     };

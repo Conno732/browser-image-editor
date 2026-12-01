@@ -7,6 +7,7 @@ const UI = {
   icons: {
     move: '<path d="M12 3v18M3 12h18M12 3l-2.5 2.5M12 3l2.5 2.5M12 21l-2.5-2.5M12 21l2.5-2.5M3 12l2.5-2.5M3 12l2.5 2.5M21 12l-2.5-2.5M21 12l-2.5 2.5"/>',
     select: '<rect x="4" y="5" width="16" height="14" stroke-dasharray="3 3"/>',
+    wand: '<path d="M4 20L15 9M13.5 7.5l3 3"/><path d="M18 3v3M16.5 4.5h3M20 9v2M19 10h2M10 3v2M9 4h2"/>',
     lasso: '<path d="M7 17c-3-1.5-4-4-2.5-6.5C6.5 7 11 5 15.5 5.5S21 9 19.5 12s-6 4.5-10 4.5" stroke-dasharray="3 2"/><path d="M7 17c-1 1.5-.5 3 1 3.5"/>',
     crop: '<path d="M7 3v14h14M3 7h14v14"/>',
     brush: '<path d="M15 4l5 5-8 8c-1.5 1.5-4.5 2-8 3 1-3.5 1.5-6.5 3-8z"/>',
@@ -26,10 +27,10 @@ const UI = {
     hand: '<path d="M8 12V6a1.5 1.5 0 013 0v5V4.5a1.5 1.5 0 013 0V11V7a1.5 1.5 0 013 0v6.5l1.5-1.5a1.5 1.5 0 012 2L17 18c-1 1.7-2.5 2.5-4.5 2.5S8.5 19 8 17z"/>',
   },
 
-  toolOrder: ["move", "select", "lasso", "crop", "brush", "eraser", "fill", "colorReplace", "liquify", "smudge", "blur",
+  toolOrder: ["move", "select", "lasso", "wand", "crop", "brush", "eraser", "fill", "colorReplace", "liquify", "smudge", "blur",
               "dodge", "sponge", "eyedropper", "text", "shape", "clone", "zoom", "hand"],
   toolNames: {
-    move: "Move (V)", select: "Marquee select (M)", lasso: "Lasso (L): freehand or polygon", crop: "Crop (C)", brush: "Brush (B)",
+    move: "Move (V)", select: "Marquee select (M)", lasso: "Lasso (L): freehand or polygon", wand: "Magic wand (W): select similar colors", crop: "Crop (C)", brush: "Brush (B)",
     eraser: "Eraser (E)", fill: "Fill (F)", eyedropper: "Picker (I)",
     text: "Text (T)", shape: "Shape (U)", clone: "Clone Stamp (S)", hand: "Hand (hold Space)",
     smudge: "Smudge (D cycles Blur, Sharpen, Smudge)", blur: "Blur / Sharpen (D cycles Blur, Sharpen, Smudge)",
@@ -77,6 +78,7 @@ const UI = {
         { sep: true },
         { label: "Select All", shortcut: "Ctrl+A", action: () => Editor.selectAll() },
         { label: "Deselect", shortcut: "Ctrl+D", action: () => Editor.deselect() },
+        { label: "Invert Selection", action: () => Sel.invert() },
         { label: "Clear Selection", shortcut: "Del", action: () => Editor.deleteSelectionContents() },
       ]},
       { label: "Image", items: [
@@ -551,6 +553,20 @@ const UI = {
       addButton("Deselect", () => Editor.deselect());
       addButton("Select All", () => Editor.selectAll());
       addHint("Drag to select — filters and fills respect the selection");
+    } else if (t === "wand") {
+      addSlider("Tolerance", "tolerance", 0, 255);
+      const check = (text, key, title) => {
+        const label = document.createElement("label");
+        label.title = title;
+        label.innerHTML = `<input type="checkbox"${Tools.opts[key] ? " checked" : ""}> ${text}`;
+        label.querySelector("input").addEventListener("change", e => { Tools.opts[key] = e.target.checked; });
+        bar.appendChild(label);
+      };
+      check("Contiguous", "wandContiguous", "Only pixels connected to where you click");
+      check("All layers", "wandAll", "Compare colors of the whole picture, not just the active layer");
+      addButton("Deselect", () => Editor.deselect());
+      addButton("Invert", () => Sel.invert());
+      addHint("Click a color to select it · Shift adds · Alt subtracts");
     } else if (t === "lasso") {
       addSelect("Mode", "lassoMode", [["free", "Freehand"], ["polygon", "Polygon"]]);
       bar.lastChild.querySelector("select").addEventListener("change", () => Lasso.cancel());

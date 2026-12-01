@@ -3,7 +3,7 @@
 const Editor = {
   doc: null,                 // { width, height, layers: [bottom..top], active }
   view: { zoom: 1, panX: 0, panY: 0 },
-  selection: null,           // { x, y, w, h } in document coords, plus `poly` (outline) for lasso/ellipse
+  selection: null,           // { x, y, w, h } in document coords, plus `poly` (lasso/ellipse outline) or `rects`+`edges` (wand, see wand.js)
   projectName: null,
   dirty: false,              // edits since the last save or load
   suggestedName: null,       // autosave name for an unsaved document
@@ -352,9 +352,15 @@ const Editor = {
     return r.x < this.canvas.width && r.y < this.canvas.height && r.x + r.w > 0 && r.y + r.h > 0;
   },
 
+  // Anything other than a plain rectangle?
+  selectionShaped() {
+    const s = this.selection;
+    return !!s && !!(s.poly || s.rects);
+  },
+
   sameSelection(a, b) {
     if (!a || !b) return !a && !b;
-    return a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h && a.poly === b.poly;
+    return a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h && a.poly === b.poly && a.rects === b.rects;
   },
 
   deleteSelectionContents() {
@@ -372,10 +378,12 @@ const Editor = {
 
   // Trace the selection's outline (its box, or the lasso/ellipse `poly`) into
   // ctx's path, shifted by (-ox, -oy): pass a layer's position for layer space.
-  selectionPath(ctx, ox = 0, oy = 0) {
-    const s = this.selection;
+  selectionPath(ctx, ox = 0, oy = 0, s = this.selection) {
     ctx.beginPath();
-    if (s.poly) {
+    if (s.rects) {
+      const r = s.rects;
+      for (let i = 0; i < r.length; i += 4) ctx.rect(r[i] - ox, r[i + 1] - oy, r[i + 2], r[i + 3]);
+    } else if (s.poly) {
       s.poly.forEach((p, i) => i ? ctx.lineTo(p.x - ox, p.y - oy) : ctx.moveTo(p.x - ox, p.y - oy));
       ctx.closePath();
     } else {
@@ -394,7 +402,7 @@ const Editor = {
   // only inside a lasso/ellipse outline: `before` is put back outside it.
   // canvas and before are the same size; (ox, oy) is their doc position.
   keepInsideSelection(canvas, before, ox, oy) {
-    if (!this.selection || !this.selection.poly) return;
+    if (!this.selectionShaped()) return;
     const w = canvas.width, h = canvas.height;
     const inside = Utils.createCanvas(w, h), ictx = inside.getContext("2d");
     ictx.drawImage(canvas, 0, 0);
@@ -417,7 +425,7 @@ const Editor = {
 
   // Run edit() on the layer, confined to a shaped selection; returns its result.
   editInSelection(layer, edit) {
-    const shaped = this.selection && this.selection.poly;
+    const shaped = this.selectionShaped();
     const before = shaped ? Utils.cloneCanvas(layer.canvas) : null;
     const result = edit();
     if (shaped && layer.canvas.width === before.width && layer.canvas.height === before.height) {
@@ -675,13 +683,25 @@ const Editor = {
     const ctx = this.ctx;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     if (this.selection) this.drawMarquee(this.selection);
+    // adding to / subtracting from a selection: keep the old one in sight
+    const g = typeof Tools !== "undefined" ? Tools.state : null;
+    if (g && g.prev && g.mode && g.mode !== "new" && g.prev !== this.selection) this.drawMarquee(g.prev);
     if (typeof Tools !== "undefined" && Tools.drawOverlay) Tools.drawOverlay(ctx);
   },
 
   drawMarquee(sel) {
     const ctx = this.ctx;
     ctx.beginPath();
-    if (sel.poly) {
+    if (sel.edges) {
+      const e = sel.edges, z = this.view.zoom, px = this.view.panX + 0.5, py = this.view.panY + 0.5;
+      const cw = this.canvas.width, ch = this.canvas.height;
+      for (let i = 0; i < e.length; i += 4) {
+        const x1 = e[i] * z + px, y1 = e[i + 1] * z + py, x2 = e[i + 2] * z + px, y2 = e[i + 3] * z + py;
+        if (x2 < 0 || y2 < 0 || x1 > cw || y1 > ch) continue; // out of view
+        ctx.moveTo(x1, y1);
+        ctx.lineTo(x2, y2);
+      }
+    } else if (sel.poly) {
       sel.poly.forEach((p, i) => {
         const s = this.docToScreen(p.x, p.y);
         if (i) ctx.lineTo(s.x + 0.5, s.y + 0.5); else ctx.moveTo(s.x + 0.5, s.y + 0.5);

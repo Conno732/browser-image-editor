@@ -92,7 +92,7 @@ const FilterPanel = {
 
   _selKey() {
     const s = Editor.selection;
-    return s ? `${s.x},${s.y},${s.w},${s.h},${s.poly ? s.poly.length + ":" + s.poly[0].x + ":" + s.poly[0].y : ""}` : "";
+    return s ? `${s.x},${s.y},${s.w},${s.h},${s.poly ? s.poly.length + ":" + s.poly[0].x + ":" + s.poly[0].y : ""},${s.rects ? s.rects.length + ":" + s.edges.length : ""}` : "";
   },
 
   // What the renderer should draw for this layer instead of its own pixels,

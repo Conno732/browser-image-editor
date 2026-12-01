@@ -58,6 +58,8 @@ const Tools = {
     liquifyMode: "push",  // see Liquify.MODES
     lassoMode: "free",    // lasso: free | polygon
     selectShape: "rect",  // marquee: rect | ellipse
+    wandContiguous: true, // wand: only pixels connected to the click
+    wandAll: false,       // wand: look at all layers, not just the active one
     replaceMode: "auto",  // auto | hue | saturation | brightness | fill
     hardTip: true,
   },
@@ -99,7 +101,7 @@ const Tools = {
       smudge: "none", blur: "none", dodge: "none", sponge: "none", colorReplace: "none", liquify: "none",
       zoom: "zoom-in", transform: "default",
       eyedropper: "crosshair", fill: "crosshair",
-      select: "crosshair", lasso: "crosshair", crop: "crosshair", shape: "crosshair",
+      select: "crosshair", lasso: "crosshair", wand: "crosshair", crop: "crosshair", shape: "crosshair",
     };
     return map[this.current] || "default";
   },
@@ -435,9 +437,9 @@ const Tools = {
     },
 
     select: {
-      hint: "Drag to select. Ctrl+D deselects, Del clears contents.",
-      down(p) {
-        Tools.state = { start: p, selecting: true, prev: Editor.selection };
+      hint: "Drag to select (Shift adds, Alt subtracts). Ctrl+D deselects, Del clears contents.",
+      down(p, e) {
+        Tools.state = { start: p, selecting: true, prev: Editor.selection, mode: Sel.modeOf(e) };
         Editor.selection = null;
         Editor.render();
       },
@@ -452,8 +454,12 @@ const Tools = {
       up() {
         const s = Editor.selection;
         if (s && (s.w < 2 || s.h < 2)) Editor.selection = null;
-        if (Tools.state.selecting) {
-          Editor.commitSelection(Tools.state.prev, Tools.opts.selectShape === "ellipse" ? "Ellipse select" : "Rectangle select");
+        const g = Tools.state;
+        if (g.selecting) {
+          const label = Tools.opts.selectShape === "ellipse" ? "Ellipse select" : "Rectangle select";
+          if (g.mode === "new") Editor.commitSelection(g.prev, label);
+          else if (Editor.selection) Sel.apply(Sel.toMask(Editor.selection), g.mode, label, g.prev);
+          else Editor.selection = g.prev; // a plain click while adding/subtracting
         }
         Tools.state = {};
         Editor.render();
