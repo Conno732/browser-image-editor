@@ -220,8 +220,7 @@ const History = {
     entry = {
       key,
       written: (async () => {
-        const blob = await new Promise((res, rej) =>
-          canvas.toBlob(b => b ? res(b) : rej(new Error("could not encode a step")), "image/png"));
+        const blob = await Utils.encodePNG(canvas);
         await Storage.open();
         const tx = Storage._db.transaction(Storage.HISTORY, "readwrite");
         tx.objectStore(Storage.HISTORY).put({ key, owner, blob });
@@ -283,6 +282,7 @@ const History = {
     const undo = this.undoStack.map(s => this._stubOf(s, owner));
     const redo = this.redoStack.map(s => this._stubOf(s, owner));
     const dropped = this.dropped;
+    const unnamed = "s:" + this.session;
     const job = async () => {
       await Promise.all(undo.concat(redo).map(s => s.written));
       const strip = (s) => ({ label: s.label, width: s.width, height: s.height, active: s.active, selection: s.selection, layers: s.layers });
@@ -292,17 +292,19 @@ const History = {
       const tx = Storage._db.transaction(Storage.HISTORY, "readwrite");
       const store = tx.objectStore(Storage.HISTORY);
       store.put({ key: "index:" + name, owner: "index", undo: undo.map(strip), redo: redo.map(strip), dropped });
-      store.openCursor().onsuccess = (e) => {
+      // Only this project's records are visited (by the owner index).
+      const byOwner = store.index("owner");
+      byOwner.openKeyCursor(IDBKeyRange.only(owner)).onsuccess = (e) => {
         const cur = e.target.result;
         if (!cur) return;
-        const v = cur.value;
-        if (v.owner !== "index") {
-          if (used.has(v.key)) {
-            if (v.owner !== owner) cur.update({ ...v, owner }); // copies made before the project had a name
-          } else if (v.owner === owner) {
-            cur.delete();
-          }
-        }
+        if (!used.has(cur.primaryKey)) store.delete(cur.primaryKey); // no step uses it any more
+        cur.continue();
+      };
+      // copies made before the project had a name become the project's
+      byOwner.openCursor(IDBKeyRange.only(unnamed)).onsuccess = (e) => {
+        const cur = e.target.result;
+        if (!cur) return;
+        if (used.has(cur.primaryKey)) cur.update({ ...cur.value, owner });
         cur.continue();
       };
       await Storage._done(tx);
@@ -329,24 +331,30 @@ const History = {
   },
 
   // Remove a project's saved history.
-  forget(name) {
-    return this._dropWhere(v => v.key === "index:" + name || v.owner === "p:" + name);
+  async forget(name) {
+    await Storage.open();
+    const tx = Storage._db.transaction(Storage.HISTORY, "readwrite");
+    tx.objectStore(Storage.HISTORY).delete("index:" + name);
+    this._dropOwners(tx, IDBKeyRange.only("p:" + name));
+    return Storage._done(tx);
   },
 
   // On page load: copies of documents that never got saved are no use now.
-  dropUnsaved() {
-    return this._dropWhere(v => typeof v.owner === "string" && v.owner.startsWith("s:"));
-  },
-
-  async _dropWhere(test) {
+  async dropUnsaved() {
     await Storage.open();
     const tx = Storage._db.transaction(Storage.HISTORY, "readwrite");
-    tx.objectStore(Storage.HISTORY).openCursor().onsuccess = (e) => {
+    this._dropOwners(tx, IDBKeyRange.bound("s:", "s:\uffff"));
+    return Storage._done(tx);
+  },
+
+  // Delete the stored copies whose owner is in the range, without reading them.
+  _dropOwners(tx, range) {
+    const store = tx.objectStore(Storage.HISTORY);
+    store.index("owner").openKeyCursor(range).onsuccess = (e) => {
       const cur = e.target.result;
       if (!cur) return;
-      if (test(cur.value)) cur.delete();
+      store.delete(cur.primaryKey);
       cur.continue();
     };
-    return Storage._done(tx);
   },
 };

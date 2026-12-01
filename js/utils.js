@@ -12,6 +12,41 @@ const Utils = {
     return c;
   },
 
+  // PNG-encode a canvas without holding up the page: its pixels are copied
+  // now and compressed in a worker (encode-worker.js). Resolves to a Blob.
+  _enc: { worker: null, jobs: new Map(), seq: 0, broken: false },
+  encodePNG(canvas) {
+    const enc = this._enc;
+    const direct = () => new Promise((res, rej) =>
+      canvas.toBlob(b => b ? res(b) : rej(new Error("could not encode the image")), "image/png"));
+    if (enc.broken || typeof OffscreenCanvas === "undefined" || typeof createImageBitmap === "undefined") return direct();
+    if (!enc.worker) {
+      try {
+        enc.worker = new Worker("js/encode-worker.js");
+      } catch (err) {
+        enc.broken = true;
+        return direct();
+      }
+      enc.worker.onmessage = (e) => {
+        const job = enc.jobs.get(e.data.id);
+        enc.jobs.delete(e.data.id);
+        if (!job) return;
+        if (e.data.blob) job.res(e.data.blob); else job.rej(new Error(e.data.error || "could not encode the image"));
+      };
+      enc.worker.onerror = () => { // couldn't load or crashed: encode on the page from now on
+        enc.broken = true;
+        for (const job of enc.jobs.values()) job.rej(new Error("the image encoder stopped"));
+        enc.jobs.clear();
+      };
+    }
+    return createImageBitmap(canvas).then(bitmap => new Promise((res, rej) => {
+      if (enc.broken) { bitmap.close(); rej(new Error("the image encoder stopped")); return; }
+      const id = ++enc.seq;
+      enc.jobs.set(id, { res, rej });
+      enc.worker.postMessage({ id, bitmap }, [bitmap]);
+    }));
+  },
+
   cloneCanvas(src) {
     const c = Utils.createCanvas(src.width, src.height);
     c.getContext("2d").drawImage(src, 0, 0);

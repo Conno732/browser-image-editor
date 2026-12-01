@@ -1,7 +1,8 @@
 "use strict";
 
 // Local persistence via IndexedDB. Nothing ever leaves the browser.
-//   projects: full records, layer bitmaps as data URLs, keyed by name
+//   projects: full records, layer bitmaps as PNG blobs (data URLs in older
+//             saves and imports), keyed by name
 //   meta:     name, size, layer count, date and a small thumbnail per project,
 //             so the gallery can list everything without loading the layers
 //   versions: full records saved with Ctrl+S, so a project can go back to them
@@ -18,7 +19,7 @@ const Storage = {
   open() {
     if (this._db) return Promise.resolve(this._db);
     return new Promise((resolve, reject) => {
-      const req = indexedDB.open(this.DB_NAME, 3);
+      const req = indexedDB.open(this.DB_NAME, 4);
       req.onupgradeneeded = (e) => {
         const db = req.result;
         if (!db.objectStoreNames.contains(this.STORE)) db.createObjectStore(this.STORE, { keyPath: "name" });
@@ -38,8 +39,16 @@ const Storage = {
           v.createIndex("project", "project");
           db.createObjectStore(this.HISTORY, { keyPath: "key" });
         }
+        // find one project's stored undo steps without reading everyone's
+        if (e.oldVersion < 4) req.transaction.objectStore(this.HISTORY).createIndex("owner", "owner");
       };
-      req.onsuccess = () => { this._db = req.result; resolve(this._db); };
+      req.onsuccess = () => {
+        this._db = req.result;
+        // a newer copy of the app (another tab) needs to upgrade the database
+        this._db.onversionchange = () => { this._db.close(); this._db = null; };
+        resolve(this._db);
+      };
+      req.onblocked = () => UI.toast("Close other Pixel tabs (or reload them) so this one can finish loading.", "error");
       req.onerror = () => reject(req.error);
     });
   },
@@ -83,9 +92,24 @@ const Storage = {
     return t.toDataURL("image/webp", 0.82);
   },
 
+  // A layer's pixels as a PNG blob (a promise). Encoding runs off the main
+  // thread, and the result is kept until the layer's pixels change, so
+  // moving, hiding or reordering layers doesn't encode anything again.
+  _encoded: new WeakMap(),
+  encodeLayer(l) {
+    History.track(l.ctx);
+    const hit = this._encoded.get(l.canvas);
+    if (hit && hit.rev === l.ctx.__rev) return hit.blob;
+    const blob = Utils.encodePNG(l.canvas); // pixels copied now, compressed in a worker
+    this._encoded.set(l.canvas, { rev: l.ctx.__rev, blob });
+    blob.catch(() => this._encoded.delete(l.canvas));
+    return blob;
+  },
+
   async save(name) {
     if (!Editor.doc) return;
     const doc = Editor.doc;
+    const blobs = doc.layers.map(l => this.encodeLayer(l));
     const record = {
       name,
       width: doc.width,
@@ -98,7 +122,6 @@ const Storage = {
         visible: l.visible,
         opacity: l.opacity,
         blend: l.blend,
-        data: l.canvas.toDataURL("image/png"),
       })),
     };
     const thumb = this.thumbnailOf(Editor.flattenToCanvas());
@@ -106,6 +129,8 @@ const Storage = {
     // set dirty again, so clear it now rather than after the write.
     Editor.dirty = false;
     try {
+      const data = await Promise.all(blobs);
+      record.layers.forEach((l, i) => { l.data = data[i]; });
       await this.putRecord(record, thumb);
     } catch (err) {
       Editor.dirty = true;
@@ -147,10 +172,16 @@ const Storage = {
   async _loadLayers(record) {
     const layers = [];
     for (const meta of record.layers) {
-      const img = await Utils.loadImageFromDataURL(meta.data);
+      // layers are stored as PNG blobs (older saves and imports: data URLs)
+      const stored = meta.data instanceof Blob;
+      const img = stored ? await createImageBitmap(meta.data) : await Utils.loadImageFromDataURL(meta.data);
       const canvas = Utils.createCanvas(img.naturalWidth || img.width, img.naturalHeight || img.height);
       const ctx = canvas.getContext("2d", { willReadFrequently: true });
       ctx.drawImage(img, 0, 0);
+      if (stored) { // unchanged layers won't need encoding again on the next save
+        History.track(ctx);
+        this._encoded.set(canvas, { rev: ctx.__rev, blob: Promise.resolve(meta.data) });
+      }
       layers.push({
         id: Utils.uid(),
         name: meta.name,

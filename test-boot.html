@@ -1337,6 +1337,40 @@ window.onerror = function (msg, src, line, col) {
       const left = await Storage._req(Storage._db.transaction(Storage.HISTORY, "readonly").objectStore(Storage.HISTORY).getAll());
       return !left.some(v => v.key === "index:Hist A" || v.owner === "p:Hist A");
     });
+    await acheck("PNG encoding in the worker keeps pixels exactly", async () => {
+      const c = Utils.createCanvas(64, 48), ctx = c.getContext("2d");
+      ctx.fillStyle = "rgba(200, 40, 90, 0.5)"; ctx.fillRect(0, 0, 40, 30);
+      ctx.fillStyle = "#1e90ff"; ctx.fillRect(20, 10, 40, 30);
+      const before = ctx.getImageData(0, 0, 64, 48).data;
+      const pending = Utils.encodePNG(c);
+      ctx.clearRect(0, 0, 64, 48); // the copy was taken when encoding started
+      const blob = await pending;
+      const bmp = await createImageBitmap(blob);
+      const out = Utils.createCanvas(64, 48);
+      out.getContext("2d").drawImage(bmp, 0, 0);
+      const after = out.getContext("2d").getImageData(0, 0, 64, 48).data;
+      return !Utils._enc.broken && Utils._enc.worker && blob.type === "image/png" && before.every((v, i) => v === after[i]);
+    });
+    await acheck("saving stores layers as blobs and skips layers that didn't change", async () => {
+      Editor.newDocument(120, 80, "#336699");
+      Editor.addLayer();
+      Editor.projectName = "Blob save test";
+      await Storage.save("Blob save test");
+      const [a, b] = Editor.doc.layers.map(l => Storage._encoded.get(l.canvas).blob);
+      Editor.doc.layers[1].x = 30; // moved, not repainted
+      Editor.doc.layers[0].ctx.fillStyle = "#000000";
+      Editor.doc.layers[0].ctx.fillRect(0, 0, 5, 5); // repainted
+      await Storage.save("Blob save test");
+      const [a2, b2] = Editor.doc.layers.map(l => Storage._encoded.get(l.canvas).blob);
+      const rec = await Storage._get("Blob save test");
+      await Storage.load("Blob save test");
+      const px = layerPx(Editor.doc.layers[0], 2, 2, 1, 1).data;
+      const ok = a !== a2 && b === b2 && rec.layers[0].data instanceof Blob && rec.layers[1].x === 30 &&
+        Editor.doc.layers.length === 2 && px[3] === 255 && px[0] === 0 && layerPx(Editor.doc.layers[0], 50, 50, 1, 1).data[2] === 153;
+      await Storage.remove("Blob save test");
+      Editor.projectName = null;
+      return ok;
+    });
     await acheck("wheel: notches and pinches zoom smoothly, touchpad scrolling pans", async () => {
       Editor.newDocument(400, 300, "#ffffff");
       Editor.fitView();
@@ -1348,9 +1382,17 @@ window.onerror = function (msg, src, line, col) {
       await frame();
       const pinch = Editor.view.zoom / z0; // ~exp(0.4) = 1.49
       const z1 = Editor.view.zoom, px = Editor.view.panX;
-      wheel({ deltaX: 30, deltaY: 0 }); // two-finger sideways scroll
+      wheel({ deltaX: 30, deltaY: 0 }); // sideways scroll
       await frame();
       const panned = Editor.view.panX < px && Editor.view.zoom === z1;
+      // touchpad / smooth-wheel scrolling: small steps with jitter going the other way
+      for (let i = 0; i < 30; i++) wheel({ deltaY: i % 5 === 4 ? 1 : -4 });
+      await frame();
+      const scroll = Editor.view.zoom / z1; // exp(0.0012 * 90) = 1.114
+      wheel({ deltaY: 100 }); // one mouse notch out
+      await frame();
+      const notch = Editor.view.zoom / (z1 * scroll);
+      if (!(scroll > 1.09 && scroll < 1.14 && notch > 0.87 && notch < 0.9)) return false;
       const whole = Number.isInteger(Editor.view.panX) && Number.isInteger(Editor.view.panY);
       return pinch > 1.4 && pinch < 1.6 && panned && whole;
     });

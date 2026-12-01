@@ -84,10 +84,11 @@
 
   // ---- wheel zoom -----------------------------------------------------------
 
-  // A mouse wheel zooms around the pointer, a notch at a time. A touchpad
-  // pinch (or Ctrl+wheel) zooms in proportion to the gesture, and two-finger
-  // touchpad scrolling pans. Touchpads send many small events, so they're
-  // added up and applied once per frame.
+  // Scrolling zooms around the pointer, in proportion to how far the wheel
+  // or fingers moved: a mouse notch is ~12%, and the many small events a
+  // touchpad or smooth wheel sends (including the odd one going the other
+  // way) add up smoothly instead of each jumping a full step. A pinch
+  // (Ctrl+wheel) zooms faster; sideways scrolling pans. Applied once a frame.
   let wheelZoom = 1, wheelPanX = 0, wheelPanY = 0, wheelAt = null, wheelRaf = 0;
   const flushWheel = () => {
     wheelRaf = 0;
@@ -104,15 +105,13 @@
     if (!Editor.doc) return;
     const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? canvas.clientHeight : 1;
     const dx = e.deltaX * unit, dy = e.deltaY * unit;
-    // mouse wheels turn in whole notches (wheelDelta in steps of 120) on one axis
-    const notched = e.deltaX === 0 && e.wheelDeltaY !== 0 && e.wheelDeltaY % 120 === 0;
-    if (e.ctrlKey || notched || e.deltaMode !== 0) {
-      const rate = e.ctrlKey && !notched ? 0.01 : 0.0012; // pinch : wheel (a notch is ~12%)
-      wheelZoom *= Math.exp(-Utils.clamp(dy, -150, 150) * rate);
-      wheelAt = Editor.clientToScreen(e.clientX, e.clientY);
-    } else {
+    if (Math.abs(dx) > Math.abs(dy) && !e.ctrlKey) {
       wheelPanX += dx * Editor.dpr;
-      wheelPanY += dy * Editor.dpr;
+    } else {
+      // pinches report small deltas: a faster rate (but not for Ctrl + a real wheel notch)
+      const pinch = e.ctrlKey && Math.abs(dy) < 50;
+      wheelZoom *= Math.exp(-Utils.clamp(dy, -150, 150) * (pinch ? 0.01 : 0.0012));
+      wheelAt = Editor.clientToScreen(e.clientX, e.clientY);
     }
     if (!wheelRaf) wheelRaf = requestAnimationFrame(flushWheel);
   }, { passive: false });
