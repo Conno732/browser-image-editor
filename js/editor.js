@@ -3,7 +3,7 @@
 const Editor = {
   doc: null,                 // { width, height, layers: [bottom..top], active }
   view: { zoom: 1, panX: 0, panY: 0 },
-  selection: null,           // { x, y, w, h } in document coords
+  selection: null,           // { x, y, w, h } in document coords, plus `poly` (outline) for lasso/ellipse
   projectName: null,
   dirty: false,              // edits since the last save or load
   suggestedName: null,       // autosave name for an unsaved document
@@ -196,7 +196,9 @@ const Editor = {
     const s = this.selection ? Utils.roundRect(this.selection)
       : { x: layer.x, y: layer.y, w: layer.canvas.width, h: layer.canvas.height };
     const c = Utils.createCanvas(s.w, s.h);
-    c.getContext("2d").drawImage(layer.canvas, layer.x - s.x, layer.y - s.y);
+    const cctx = c.getContext("2d");
+    this.clipToSelection(cctx, s.x, s.y);
+    cctx.drawImage(layer.canvas, layer.x - s.x, layer.y - s.y);
     const png = new Promise(res => c.toBlob(res, "image/png"));
     if (!navigator.clipboard || !window.ClipboardItem) {
       UI.setHint("Clipboard isn't available here. Open the app through the local server.");
@@ -205,7 +207,10 @@ const Editor = {
     navigator.clipboard.write([new ClipboardItem({ "image/png": png })]).then(() => {
       if (cut) {
         History.record("Cut");
+        layer.ctx.save();
+        this.clipToSelection(layer.ctx, layer.x, layer.y);
         layer.ctx.clearRect(s.x - layer.x, s.y - layer.y, s.w, s.h);
+        layer.ctx.restore();
         this.render();
         UI.refreshLayers();
       }
@@ -330,9 +335,80 @@ const Editor = {
     if (!layer || !this.selection) return;
     History.record("Delete selection");
     const s = Utils.roundRect(this.selection);
+    layer.ctx.save();
+    this.clipToSelection(layer.ctx, layer.x, layer.y);
     layer.ctx.clearRect(s.x - layer.x, s.y - layer.y, s.w, s.h);
+    layer.ctx.restore();
     this.render();
     UI.refreshLayers();
+  },
+
+  // Trace the selection's outline (its box, or the lasso/ellipse `poly`) into
+  // ctx's path, shifted by (-ox, -oy): pass a layer's position for layer space.
+  selectionPath(ctx, ox = 0, oy = 0) {
+    const s = this.selection;
+    ctx.beginPath();
+    if (s.poly) {
+      s.poly.forEach((p, i) => i ? ctx.lineTo(p.x - ox, p.y - oy) : ctx.moveTo(p.x - ox, p.y - oy));
+      ctx.closePath();
+    } else {
+      const r = Utils.roundRect(s);
+      ctx.rect(r.x - ox, r.y - oy, r.w, r.h);
+    }
+  },
+
+  clipToSelection(ctx, ox = 0, oy = 0) {
+    if (!this.selection) return;
+    this.selectionPath(ctx, ox, oy);
+    ctx.clip();
+  },
+
+  // Edits that work on the selection's box (filters, fills) keep their result
+  // only inside a lasso/ellipse outline: `before` is put back outside it.
+  // canvas and before are the same size; (ox, oy) is their doc position.
+  keepInsideSelection(canvas, before, ox, oy) {
+    if (!this.selection || !this.selection.poly) return;
+    const w = canvas.width, h = canvas.height;
+    const inside = Utils.createCanvas(w, h), ictx = inside.getContext("2d");
+    ictx.drawImage(canvas, 0, 0);
+    ictx.globalCompositeOperation = "destination-in";
+    this.selectionPath(ictx, ox, oy);
+    ictx.fill();
+    const ctx = canvas.getContext("2d");
+    ctx.save();
+    ctx.fillStyle = "#000";
+    ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = "copy";
+    ctx.drawImage(before, 0, 0);
+    ctx.globalCompositeOperation = "destination-out";
+    this.selectionPath(ctx, ox, oy);
+    ctx.fill();
+    ctx.globalCompositeOperation = "source-over";
+    ctx.drawImage(inside, 0, 0);
+    ctx.restore();
+  },
+
+  // Run edit() on the layer, confined to a shaped selection; returns its result.
+  editInSelection(layer, edit) {
+    const shaped = this.selection && this.selection.poly;
+    const before = shaped ? Utils.cloneCanvas(layer.canvas) : null;
+    const result = edit();
+    if (shaped && layer.canvas.width === before.width && layer.canvas.height === before.height) {
+      this.keepInsideSelection(layer.canvas, before, layer.x, layer.y);
+    }
+    return result;
+  },
+
+  // How selected each pixel of the layer is (0..255), or null with no selection.
+  selectionMask(layer) {
+    if (!this.selection) return null;
+    const w = layer.canvas.width, h = layer.canvas.height;
+    const c = Utils.createCanvas(w, h), ctx = c.getContext("2d", { willReadFrequently: true });
+    this.selectionPath(ctx, layer.x, layer.y);
+    ctx.fill();
+    const d = ctx.getImageData(0, 0, w, h).data, m = new Uint8Array(w * h);
+    for (let i = 0; i < m.length; i++) m[i] = d[i * 4 + 3];
+    return m;
   },
 
   // ---- document transforms ------------------------------------------------------
@@ -573,16 +649,26 @@ const Editor = {
     if (typeof Tools !== "undefined" && Tools.drawOverlay) Tools.drawOverlay(ctx);
   },
 
-  drawMarquee(rectDoc) {
+  drawMarquee(sel) {
     const ctx = this.ctx;
-    const r = this.docToScreenRect(rectDoc);
+    ctx.beginPath();
+    if (sel.poly) {
+      sel.poly.forEach((p, i) => {
+        const s = this.docToScreen(p.x, p.y);
+        if (i) ctx.lineTo(s.x + 0.5, s.y + 0.5); else ctx.moveTo(s.x + 0.5, s.y + 0.5);
+      });
+      ctx.closePath();
+    } else {
+      const r = this.docToScreenRect(sel);
+      ctx.rect(r.x + 0.5, r.y + 0.5, r.w, r.h);
+    }
     ctx.lineWidth = 1;
     ctx.setLineDash([]);
     ctx.strokeStyle = "rgba(0,0,0,.8)";
-    ctx.strokeRect(r.x + 0.5, r.y + 0.5, r.w, r.h);
+    ctx.stroke();
     ctx.setLineDash([5, 5]);
     ctx.strokeStyle = "#fff";
-    ctx.strokeRect(r.x + 0.5, r.y + 0.5, r.w, r.h);
+    ctx.stroke();
     ctx.setLineDash([]);
   },
 };

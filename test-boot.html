@@ -79,6 +79,7 @@ window.onerror = function (msg, src, line, col) {
 <script src="js/transform.js"></script>
 <script src="js/distort.js"></script>
 <script src="js/liquify.js"></script>
+<script src="js/lasso.js"></script>
 <script src="js/pxz.js"></script>
 <script src="js/colors.js"></script>
 <script src="js/ui.js"></script>
@@ -98,7 +99,7 @@ window.onerror = function (msg, src, line, col) {
   };
 
   check("doc created", () => Editor.doc && Editor.doc.width === 1280 && Editor.doc.layers.length === 1);
-  check("toolbar built", () => document.querySelectorAll(".tool-btn").length === 18);
+  check("toolbar built", () => document.querySelectorAll(".tool-btn").length === 19);
   check("menus built", () => document.querySelectorAll(".menu").length === 8);
   check("add layer", () => { Editor.addLayer(); return Editor.doc.layers.length === 2; });
   check("brush stroke", () => {
@@ -892,6 +893,87 @@ window.onerror = function (msg, src, line, col) {
     img.data[10 * 4] = 255;
     const out = Filters.defs["motion-blur"].fn(img, { distance: 6, angle: 0 });
     return out.data[8 * 4] > 0 && out.data[12 * 4] > 0;
+  });
+  // Lasso / polygon / ellipse: a triangle with its corner at the bottom-left,
+  // so (180, 20) is inside the selection's box but outside the outline.
+  const selAlpha = (x, y) => layerPx(Editor.activeLayer(), x, y, 1, 1).data[3];
+  const selRed = (x, y) => layerPx(Editor.activeLayer(), x, y, 1, 1).data[0];
+  check("freehand lasso selects a shape; delete clears only inside it", () => {
+    Editor.newDocument(200, 200, "#ffffff");
+    Tools.opts.lassoMode = "free";
+    Tools.set("lasso");
+    Tools.down({ x: 10, y: 10 }, {});
+    for (let i = 1; i <= 20; i++) Tools.move({ x: 10 + i * 9, y: 10 + i * 9 }, {}); // down the diagonal
+    Tools.move({ x: 10, y: 190 }, {});
+    Tools.up({ x: 10, y: 190 }, {});
+    const s = Editor.selection;
+    if (!s || !s.poly || s.poly.length < 20) return false;
+    Editor.deleteSelectionContents();
+    return selAlpha(40, 150) === 0 && selAlpha(180, 20) === 255;
+  });
+  check("polygon lasso: click corners, click the first point to close", () => {
+    Editor.newDocument(200, 200, "#ffffff");
+    Tools.opts.lassoMode = "polygon";
+    Tools.set("lasso");
+    const click = (x, y, detail = 1) => { Tools.down({ x, y }, { detail }); Tools.up({ x, y }, {}); };
+    click(10, 10); click(190, 190); click(10, 190);
+    if (!Lasso.pending() || Editor.selection) return false;
+    click(11, 11); // near the first point
+    const s = Editor.selection;
+    return !Lasso.pending() && s && s.poly.length === 3 && s.x === 10 && s.w === 180;
+  });
+  check("polygon lasso: double-click closes, Esc cancels, Backspace drops a point", () => {
+    Editor.newDocument(200, 200, "#ffffff");
+    Tools.opts.lassoMode = "polygon";
+    Tools.set("lasso");
+    const click = (x, y, detail = 1) => { Tools.down({ x, y }, { detail }); Tools.up({ x, y }, {}); };
+    const key = (k) => window.dispatchEvent(new KeyboardEvent("keydown", { key: k }));
+    click(10, 10); click(100, 10); click(100, 100); click(50, 150);
+    key("Backspace");
+    if (Tools.state.poly.length !== 3) return false;
+    key("Escape");
+    if (Lasso.pending() || Editor.selection) return false;
+    click(10, 10); click(100, 10); click(100, 100); click(100, 100, 2);
+    return !Lasso.pending() && Editor.selection && Editor.selection.poly.length === 3;
+  });
+  check("fills and filters stay inside a lasso outline", () => {
+    Editor.newDocument(200, 200, "#000000");
+    Lasso.select([{ x: 10, y: 10 }, { x: 190, y: 190 }, { x: 10, y: 190 }]);
+    Tools.color = "#ff0000";
+    UI.fillSelection();
+    if (selRed(40, 150) !== 255 || selRed(180, 20) !== 0) return false;
+    Filters.applyDirect("invert"); // red -> cyan inside, black stays black outside
+    if (selRed(40, 150) !== 0 || selRed(180, 20) !== 0) return false;
+    Tools.set("fill");
+    Tools.color = "#ffffff";
+    Tools.down({ x: 40, y: 150 }, {});
+    return selRed(40, 150) === 255 && selRed(180, 20) === 0;
+  });
+  check("ellipse marquee leaves the box corners alone", () => {
+    Editor.newDocument(200, 200, "#ffffff");
+    Tools.opts.selectShape = "ellipse";
+    Tools.set("select");
+    Tools.down({ x: 20, y: 20 }, {}); Tools.move({ x: 180, y: 180 }, {}); Tools.up({ x: 180, y: 180 }, {});
+    Tools.opts.selectShape = "rect";
+    if (!Editor.selection || !Editor.selection.poly) return false;
+    Editor.deleteSelectionContents();
+    return selAlpha(100, 100) === 0 && selAlpha(24, 24) === 255;
+  });
+  check("free transform lifts only what the lasso outlines", () => {
+    Editor.newDocument(200, 200, "#ffffff");
+    Lasso.select([{ x: 10, y: 10 }, { x: 190, y: 190 }, { x: 10, y: 190 }]);
+    Transform.begin();
+    const lifted = selAlpha(40, 150) === 0 && selAlpha(180, 20) === 255;
+    Transform.cancel();
+    return lifted && selAlpha(40, 150) === 255 && Editor.selection && !!Editor.selection.poly;
+  });
+  check("lasso selection survives undo", () => {
+    Editor.newDocument(200, 200, "#ffffff");
+    Lasso.select([{ x: 10, y: 10 }, { x: 190, y: 190 }, { x: 10, y: 190 }]);
+    Editor.deleteSelectionContents();
+    Editor.deselect();
+    History.undo();
+    return selAlpha(40, 150) === 255 && Editor.selection && Editor.selection.poly.length === 3;
   });
   check("twirl runs", () => {
     const img = new ImageData(20, 20);

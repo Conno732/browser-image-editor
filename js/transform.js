@@ -28,9 +28,14 @@ const Transform = {
 
     History.record(mode === "distort" ? "Free distort" : "Free transform");
     const src = Utils.createCanvas(region.w, region.h);
-    src.getContext("2d").drawImage(layer.canvas, layer.x - region.x, layer.y - region.y);
+    const sctx = src.getContext("2d");
+    Editor.clipToSelection(sctx, region.x, region.y); // lasso: lift only what's inside
+    sctx.drawImage(layer.canvas, layer.x - region.x, layer.y - region.y);
     const before = Utils.cloneCanvas(layer.canvas);
+    layer.ctx.save();
+    Editor.clipToSelection(layer.ctx, layer.x, layer.y);
     layer.ctx.clearRect(region.x - layer.x, region.y - layer.y, region.w, region.h);
+    layer.ctx.restore();
 
     this.active = {
       layer, before, src, w: region.w, h: region.h,

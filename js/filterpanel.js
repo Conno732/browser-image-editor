@@ -55,7 +55,7 @@ const FilterPanel = {
     this.close();
     History.record(def.title);
     const img = layer.ctx.getImageData(region.x, region.y, region.w, region.h);
-    layer.ctx.putImageData(def.fn(img, values) || img, region.x, region.y);
+    Editor.editInSelection(layer, () => layer.ctx.putImageData(def.fn(img, values) || img, region.x, region.y));
     Editor.render();
     UI.refreshLayers();
   },
@@ -84,6 +84,7 @@ const FilterPanel = {
       ctx.globalCompositeOperation = "source-over";
       const img = layer.ctx.getImageData(region.x, region.y, region.w, region.h);
       ctx.putImageData(this.def.fn(img, this.values) || img, region.x, region.y);
+      Editor.keepInsideSelection(canvas, layer.canvas, layer.x, layer.y);
     }
     this.preview = { layer, src: layer.canvas, rev: layer.ctx.__rev, sel: this._selKey(), canvas };
     Editor.render();
@@ -91,7 +92,7 @@ const FilterPanel = {
 
   _selKey() {
     const s = Editor.selection;
-    return s ? `${s.x},${s.y},${s.w},${s.h}` : "";
+    return s ? `${s.x},${s.y},${s.w},${s.h},${s.poly ? s.poly.length + ":" + s.poly[0].x + ":" + s.poly[0].y : ""}` : "";
   },
 
   // What the renderer should draw for this layer instead of its own pixels,

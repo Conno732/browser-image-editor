@@ -56,6 +56,8 @@ const Tools = {
     spongeDir: "decrease",    // increase | decrease
     fingerPaint: false,   // smudge starts with the brush color
     liquifyMode: "push",  // see Liquify.MODES
+    lassoMode: "free",    // lasso: free | polygon
+    selectShape: "rect",  // marquee: rect | ellipse
     replaceMode: "auto",  // auto | hue | saturation | brightness | fill
     hardTip: true,
   },
@@ -97,7 +99,7 @@ const Tools = {
       smudge: "none", blur: "none", dodge: "none", sponge: "none", colorReplace: "none", liquify: "none",
       zoom: "zoom-in", transform: "default",
       eyedropper: "crosshair", fill: "crosshair",
-      select: "crosshair", crop: "crosshair", shape: "crosshair",
+      select: "crosshair", lasso: "crosshair", crop: "crosshair", shape: "crosshair",
     };
     return map[this.current] || "default";
   },
@@ -109,11 +111,7 @@ const Tools = {
   },
 
   _clipSelection(ctx, layer) {
-    if (!Editor.selection) return;
-    const s = Utils.roundRect(Editor.selection);
-    ctx.beginPath();
-    ctx.rect(s.x - layer.x, s.y - layer.y, s.w, s.h);
-    ctx.clip();
+    Editor.clipToSelection(ctx, layer.x, layer.y);
   },
 
   // ---- shapes -------------------------------------------------------------------
@@ -447,7 +445,8 @@ const Tools = {
         const s = Tools.state;
         if (!s.selecting) return;
         const r = Utils.normalizeRect(s.start.x, s.start.y, p.x, p.y);
-        Editor.selection = Utils.intersectRect(r, { x: 0, y: 0, w: Editor.doc.width, h: Editor.doc.height });
+        const box = Utils.intersectRect(r, { x: 0, y: 0, w: Editor.doc.width, h: Editor.doc.height });
+        Editor.selection = box && Tools.opts.selectShape === "ellipse" ? { ...box, poly: Lasso.ellipse(r) } : box;
         Editor.render();
       },
       up() {
@@ -512,7 +511,8 @@ const Tools = {
           { x: 0, y: 0, w: layer.canvas.width, h: layer.canvas.height });
         if (!clip) return;
         History.record("Fill");
-        const changed = Filters.floodFill(layer, local.x, local.y, Tools.color, Tools.opts.tolerance, clip);
+        const changed = Editor.editInSelection(layer,
+          () => Filters.floodFill(layer, local.x, local.y, Tools.color, Tools.opts.tolerance, clip));
         if (!changed) History.undoStack.pop();
         Editor.render();
         UI.refreshLayers();
@@ -841,6 +841,7 @@ const Tools = {
       ctx.stroke();
     }
 
+    if (this.current === "lasso") Lasso.drawOverlay(ctx);
     Transform.drawOverlay(ctx);
 
     // brush size cursor

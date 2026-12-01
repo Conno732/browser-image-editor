@@ -332,7 +332,7 @@
       return;
     }
     const toolKeys = {
-      v: "move", m: "select", c: "crop", b: "brush", e: "eraser", f: "fill",
+      v: "move", m: "select", l: "lasso", c: "crop", b: "brush", e: "eraser", f: "fill",
       a: "colorReplace", i: "eyedropper", t: "text", u: "shape", s: "clone",
       o: "dodge", r: "sponge", z: "zoom", q: "liquify",
     };
@@ -348,18 +348,21 @@
         else Editor.deleteLayer();
         break;
       case "Backspace":
-        Editor.deleteSelectionContents();
+        if (Lasso.pending()) Lasso.undoPoint();
+        else Editor.deleteSelectionContents();
         break;
       case "Escape":
         if (Colors.pop) Colors.close();
         else if (FilterPanel.isOpen()) FilterPanel.close();
         else if (document.querySelector(".context-menu")) UI.closeContextMenu();
         else if (Transform.active) Transform.cancel();
+        else if (Lasso.pending()) Lasso.cancel();
         else if (Tools.current === "crop" && Tools.cropRect) Tools.cancelCrop();
         else Editor.deselect();
         break;
       case "Enter":
         if (Transform.active) Transform.apply();
+        else if (Lasso.pending()) Lasso.finish();
         else if (Tools.current === "crop" && Tools.cropRect) Tools.applyCrop();
         break;
       case "[":

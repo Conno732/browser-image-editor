@@ -28,8 +28,7 @@ const Filters = {
       name.charAt(0).toUpperCase() + name.slice(1).replace(/-/g, " ");
     History.record(label);
     const img = layer.ctx.getImageData(region.x, region.y, region.w, region.h);
-    const out = this.direct[name](img) || img;
-    layer.ctx.putImageData(out, region.x, region.y);
+    Editor.editInSelection(layer, () => layer.ctx.putImageData(this.direct[name](img) || img, region.x, region.y));
     Editor.render();
     UI.refreshLayers();
   },

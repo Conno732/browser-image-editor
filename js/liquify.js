@@ -58,20 +58,17 @@ const Liquify = {
       ];
     };
 
-    const sel = Editor.selection ? Utils.roundRect(Editor.selection) : null;
-    const layer = s.layer;
+    if (s.sel !== Editor.selection) { s.sel = Editor.selection; s.mask = Editor.selectionMask(s.layer); }
+    const mask = s.mask;
     const swirl = mode === "swirl-right" ? 1 : mode === "swirl-left" ? -1 : 0;
     for (let y = y0; y < y1; y++) {
       for (let x = x0; x < x1; x++) {
         const ux = x + 0.5 - cx, uy = y + 0.5 - cy;
         const r2 = (ux * ux + uy * uy) / (R * R);
         if (r2 >= 1) continue;
-        if (sel) {
-          const docX = x + layer.x, docY = y + layer.y;
-          if (docX < sel.x || docY < sel.y || docX >= sel.x + sel.w || docY >= sel.y + sel.h) continue;
-        }
-        const wgt = (1 - r2) * (1 - r2);
         const i = y * w + x;
+        if (mask && mask[i] < 128) continue;
+        const wgt = (1 - r2) * (1 - r2);
         if (mode === "restore") {
           const f = 1 - Math.min(1, 0.2 * k * wgt);
           dx[i] *= f; dy[i] *= f;
