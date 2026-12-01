@@ -345,7 +345,6 @@ dialog.gallery[open] { display: flex; flex-direction: column; }
   display: flex; gap: 16px; justify-content: space-between;
   padding: 8px 16px; border-top: 1px solid var(--border); font-size: 12px;
 }
-.gallery-status { color: var(--text); }
 
 /* ---------- Drop overlay ---------- */
 #drop-overlay {

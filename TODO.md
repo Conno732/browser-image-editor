@@ -67,7 +67,7 @@ Features are compared against Pixlr Editor (not Express). Most important first.
 - [ ] Layer styles: drop shadow, inner/outer glow, outline, bevel
 
 ## Files
-- [x] Gallery, autosave, Pixlr .pxz / backup import
+- [x] Gallery, autosave (Pixlr .pxz / backup import removed: the hosted site shouldn't lean on Pixlr)
 - [ ] Downloadable project file and zip backup
 - [ ] Open image from URL / add URL as layer
 - [ ] Element library (Ctrl+B); Close (Ctrl+Q)

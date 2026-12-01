@@ -125,17 +125,14 @@
 
   // ---- file open ------------------------------------------------------------------
 
-  // Pixlr documents and backups are imported into the gallery. Images open
-  // as a new document when the current one is a fresh blank page, otherwise
-  // they are added as layers.
+  // Images open as a new document when the current one is a fresh blank
+  // page, otherwise they are added as layers.
   async function openFiles(files) {
-    const projects = files.filter(f => /\.(pxz|zip)$/i.test(f.name));
-    if (projects.length) await UI.importProjects(projects);
     const IMAGE_EXT = /\.(png|jpe?g|gif|webp|bmp|avif|ico|svg|tiff?|jfif)$/i;
-    const images = files.filter(f => !/\.(pxz|zip)$/i.test(f.name) &&
+    const images = files.filter(f =>
       (f.type.startsWith("image/") || IMAGE_EXT.test(f.name) || !f.type || f.type === "application/octet-stream"));
     for (const file of files) {
-      if (!images.includes(file) && !projects.includes(file)) {
+      if (!images.includes(file)) {
         UI.toast(`"${file.name}" isn't an image (${file.type || "unknown type"}).`, "error");
       }
     }
@@ -300,7 +297,7 @@
     const ctrl = e.ctrlKey || e.metaKey;
     const key = e.key.toLowerCase();
 
-    // Shortcuts follow Pixlr Editor. Ctrl+V is left to the browser's paste event.
+    // Ctrl+V is left to the browser's paste event.
     if (ctrl) {
       if (e.shiftKey && "icj".includes(key)) return; // browser devtools
       const zoomIn = () => Editor.setZoom(Editor.view.zoom * 1.25);
@@ -318,7 +315,7 @@
         "x": () => Editor.copySelection(true),
         "c": () => Editor.copySelection(false),
         "a": () => Editor.selectAll(),
-        // Pixlr lists Ctrl+D as both Deselect and Duplicate layer: deselect
+        // Ctrl+D is both Deselect and Duplicate layer: deselect
         // while a selection is showing, otherwise duplicate.
         "d": () => Editor.selectionOnScreen() ? Editor.deselect() : Editor.duplicateLayer(),
         "j": () => Editor.duplicateLayer(),

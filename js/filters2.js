@@ -1,6 +1,6 @@
 "use strict";
 
-// More adjustments and filters (Pixlr Editor's set). Same shape as filters.js:
+// More adjustments and filters. Same shape as filters.js:
 // Filters.defs entries drive the live-preview dialog, Filters.direct entries
 // apply in one click. All work on ImageData in place.
 (() => {

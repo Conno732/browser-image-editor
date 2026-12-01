@@ -56,9 +56,8 @@ window.onerror = function (msg, src, line, col) {
   <button class="dlg-cancel"></button><button id="export-ok"></button></dialog>
 <dialog id="dlg-save"><input id="save-name"><button class="dlg-cancel"></button><button id="save-ok"></button></dialog>
 <dialog id="dlg-projects"><input id="gallery-search"><button id="gallery-new"></button><button id="gallery-open"></button>
-  <button id="gallery-import"></button><div id="projects-list"></div><span class="gallery-status"></span>
+  <div id="projects-list"></div><span class="gallery-status"></span>
   <button class="dlg-cancel"></button></dialog>
-<input type="file" id="import-input" hidden>
 <div id="history-info"></div><div id="history-list"></div>
 <dialog id="dlg-versions"><h3 id="versions-title"></h3><div id="versions-list"></div><button class="dlg-cancel"></button></dialog>
 <div id="drop-overlay"><span></span></div>
@@ -81,7 +80,6 @@ window.onerror = function (msg, src, line, col) {
 <script src="js/liquify.js"></script>
 <script src="js/lasso.js"></script>
 <script src="js/wand.js"></script>
-<script src="js/pxz.js"></script>
 <script src="js/colors.js"></script>
 <script src="js/ui.js"></script>
 <script src="js/main.js"></script>
@@ -242,7 +240,7 @@ window.onerror = function (msg, src, line, col) {
     if (!(Math.abs(d[0] - d[1]) < 10)) throw new Error("px=" + [...d]);
     return true;
   });
-  check("pixlr tool keys", () => {
+  check("tool keys", () => {
     const press = (key, opts) => window.dispatchEvent(new KeyboardEvent("keydown", Object.assign({ key }, opts)));
     press("a"); if (Tools.current !== "colorReplace") return false;
     press("r"); if (Tools.current !== "sponge") return false;
@@ -1114,31 +1112,8 @@ window.onerror = function (msg, src, line, col) {
     return true;
   });
 
-  // ---- async: Pixlr import, gallery storage, drop routing ----------------------
+  // ---- async: gallery storage, drop routing ----------------------
 
-  // Build an uncompressed zip (CRC left at 0; the reader doesn't check it).
-  const makeZip = (files) => {
-    const enc = new TextEncoder();
-    const parts = [], central = [];
-    let offset = 0;
-    for (const [name, data] of files) {
-      const n = enc.encode(name), d = data instanceof Uint8Array ? data : enc.encode(data);
-      const h = new DataView(new ArrayBuffer(30));
-      h.setUint32(0, 0x04034b50, true); h.setUint32(18, d.length, true); h.setUint32(22, d.length, true);
-      h.setUint16(26, n.length, true);
-      parts.push(new Uint8Array(h.buffer), n, d);
-      const c = new DataView(new ArrayBuffer(46));
-      c.setUint32(0, 0x02014b50, true); c.setUint32(20, d.length, true); c.setUint32(24, d.length, true);
-      c.setUint16(28, n.length, true); c.setUint32(42, offset, true);
-      central.push(new Uint8Array(c.buffer), n);
-      offset += 30 + n.length + d.length;
-    }
-    const size = central.reduce((a, b) => a + b.length, 0);
-    const e = new DataView(new ArrayBuffer(22));
-    e.setUint32(0, 0x06054b50, true); e.setUint16(8, files.length, true); e.setUint16(10, files.length, true);
-    e.setUint32(12, size, true); e.setUint32(16, offset, true);
-    return new Blob([...parts, ...central, new Uint8Array(e.buffer)]);
-  };
   const pngBytes = async (w, h, color) => {
     const c = Utils.createCanvas(w, h);
     const x = c.getContext("2d"); x.fillStyle = color; x.fillRect(0, 0, w, h);
@@ -1165,55 +1140,39 @@ window.onerror = function (msg, src, line, col) {
   };
 
   (async () => {
-    const manifest = {
-      id: "t", name: "Imported doc", type: "document", unit: "pixel", width: 200, height: 100,
-      stack: [
-        { name: "Background", type: "image", rect: { x: 0, y: 0, w: 200, h: 100, r: 0 }, opacity: 1,
-          locked: true, visible: true, link: "", content: "bg.png" },
-        { name: "Blue", type: "image", rect: { x: 150, y: 50, w: 100, h: 100, r: 0 }, opacity: 0.5,
-          locked: false, visible: false, link: "", content: "blue.png", blendmode: "multiply" },
-        { name: "Hello", type: "text", rect: { x: 10, y: 10, w: 180, h: 50, r: 0 }, opacity: 1,
-          locked: false, visible: true, link: "", content: "Hello",
-          format: { size: 40, align: "center", font: { name: "Arial", content: "arial.woff" },
-                    fill: { type: "color", value: "#00ff00" } } },
-      ],
-    };
-    const pxz = makeZip([
-      ["manifest.json", JSON.stringify(manifest)],
-      ["bg.png", await pngBytes(200, 100, "#ff0000")],
-      ["blue.png", await pngBytes(100, 100, "#0000ff")],
-    ]);
-    write(" ;; SETUP zip built");
-    const pxzBytes = new Uint8Array(await pxz.arrayBuffer());
     for (const n of await Storage.names()) await Storage.remove(n);
     write(" ;; SETUP storage clear");
+    // a three-layer project, saved twice under the same name
+    Editor.newDocument(200, 100, "#ff0000");
+    Editor.addLayer();
+    const blue = Editor.activeLayer();
+    blue.ctx.fillStyle = "#0000ff"; blue.ctx.fillRect(150, 50, 50, 50);
+    Object.assign(blue, { blend: "multiply", opacity: 0.5, visible: false });
+    Editor.addLayer();
+    const top = Editor.activeLayer();
+    top.ctx.fillStyle = "#00ff00"; top.ctx.fillRect(10, 10, 180, 50);
+    const names = await Storage.names();
+    await Storage.save(Storage.uniqueName("Test doc", names));
+    await Storage.save(Storage.uniqueName("Test doc", await Storage.names()));
+    write(" ;; SETUP projects saved");
 
-    await acheck("pxz converts layers, blend, opacity, visibility, text", async () => {
-      const { record } = await Pxz.toRecord(await pxz.arrayBuffer(), "x");
-      const [bg, blue, text] = record.layers;
-      return record.name === "Imported doc" && record.width === 200 && record.layers.length === 3 &&
-        blue.x === 150 && blue.blend === "multiply" && blue.opacity === 0.5 && blue.visible === false &&
-        text.name === "Hello" && text.data.startsWith("data:image/png") && bg.data.startsWith("data:image/png");
-    });
-    await acheck("backup zip of two same-named pxz imports both with unique names", async () => {
-      const backup = new File([makeZip([["Untitled.pxz", pxzBytes], ["Untitled.pxz", pxzBytes]])], "backup.zip");
-      const r = await Pxz.importFiles([backup]);
+    await acheck("same name saves get unique names", async () => {
       const names = await Storage.names();
-      return r.imported.length === 2 && names.has("Imported doc") && names.has("Imported doc (2)");
+      return names.has("Test doc") && names.has("Test doc (2)") && names.size === 2;
     });
-    await acheck("gallery lists imports with generated thumbnails", async () => {
+    await acheck("gallery lists projects with thumbnails", async () => {
       const rows = await Storage.list();
       return rows.length === 2 && rows.every(r => r.thumb && r.thumb.startsWith("data:image/") && r.layerCount === 3);
     });
-    await acheck("imported project loads with pixels in place", async () => {
-      await Storage.load("Imported doc");
+    await acheck("saved project loads with pixels in place", async () => {
+      Editor.newDocument(50, 50, "#ffffff");
+      await Storage.load("Test doc");
       const flat = Editor.flattenToCanvas().getContext("2d");
       const red = flat.getImageData(5, 95, 1, 1).data;
-      const textPx = Editor.doc.layers[2].ctx.getImageData(0, 0, 180, 50).data;
-      let green = 0;
-      for (let i = 0; i < textPx.length; i += 4) if (textPx[i + 1] > 200 && textPx[i] < 60 && textPx[i + 3] > 200) green++;
-      return Editor.doc.width === 200 && red[0] === 255 && red[2] === 0 && green > 50 &&
-        Editor.doc.layers[1].visible === false;
+      const green = flat.getImageData(100, 30, 1, 1).data;
+      const b = Editor.doc.layers[1];
+      return Editor.doc.width === 200 && red[0] === 255 && red[2] === 0 && green[1] === 255 &&
+        b.visible === false && b.blend === "multiply" && b.opacity === 0.5;
     });
     await acheck("saved project gets a gallery thumbnail", async () => {
       await Storage.save("Saved one");
@@ -1330,11 +1289,6 @@ window.onerror = function (msg, src, line, col) {
       const res = await fetch("/__file?path=" + encodeURIComponent("C:/Windows/win.ini"));
       const typed = await fetch("/__file?path=" + encodeURIComponent("C:/Windows/win.ini"), { headers: { "X-Pixel-Local": "1" } });
       return res.status === 403 && typed.status === 415;
-    });
-    await acheck("dropped .pxz imports and opens it", async () => {
-      const file = new File([pxzBytes], "single.pxz");
-      await window.openFiles([file]);
-      return Editor.projectName === "Imported doc (3)" && Editor.doc.layers.length === 3;
     });
     await acheck("old steps move to disk and undo brings them back", async () => {
       Editor.newDocument(200, 120, "#ffffff");

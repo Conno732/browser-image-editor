@@ -160,6 +160,15 @@ const Storage = {
     return rows;
   },
 
+  // name, or "name (2)", "name (3)"... if it's taken.
+  uniqueName(name, taken) {
+    if (!taken.has(name)) return name;
+    for (let i = 2; ; i++) {
+      const n = `${name} (${i})`;
+      if (!taken.has(n)) return n;
+    }
+  },
+
   async names() {
     await this.open();
     return new Set(await this._req(this._db.transaction(this.META, "readonly").objectStore(this.META).getAllKeys()));
@@ -375,7 +384,7 @@ const Autosave = {
       this.setState("saving");
       try {
         if (!Editor.projectName) {
-          Editor.projectName = Pxz.uniqueName(Editor.suggestedName || "Untitled", await Storage.names());
+          Editor.projectName = Storage.uniqueName(Editor.suggestedName || "Untitled", await Storage.names());
         }
         await Storage.save(Editor.projectName);
         this.setState(Editor.dirty ? "unsaved" : "saved");

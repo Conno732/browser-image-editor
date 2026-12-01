@@ -77,7 +77,7 @@
   </span>
 </footer>
 
-<input type="file" id="file-input" accept="image/*,.pxz,.zip" multiple hidden>
+<input type="file" id="file-input" accept="image/*" multiple hidden>
 
 <!-- New document -->
 <dialog id="dlg-new">
@@ -204,16 +204,13 @@
     <span class="spacer"></span>
     <button type="button" id="gallery-new" class="primary">New image</button>
     <button type="button" id="gallery-open">Open image…</button>
-    <button type="button" id="gallery-import">Import Pixlr files…</button>
     <button type="button" class="dlg-cancel">Close</button>
   </div>
   <div id="projects-list" class="gallery-grid"></div>
   <div class="gallery-foot">
-    <span class="gallery-status"></span>
-    <span class="note">Drop images, .pxz files or a Pixlr backup .zip anywhere to open or import them.</span>
+    <span class="note">Drop images anywhere to open them.</span>
   </div>
 </dialog>
-<input type="file" id="import-input" accept=".pxz,.zip" multiple hidden>
 
 <!-- Versions (Ctrl+S checkpoints) -->
 <dialog id="dlg-versions">
@@ -249,7 +246,7 @@
       <tr><td>Ctrl+G</td><td>Gallery of saved projects</td></tr>
       <tr><td>Ctrl+S</td><td>Save now and keep a version (File › Versions to restore)</td></tr>
       <tr><td>History panel</td><td>Click a step to jump back to it; undone steps stay until a new edit</td></tr>
-      <tr><td>Drag and drop</td><td>Images open or add as a layer; .pxz and Pixlr backup .zip files import into the gallery</td></tr>
+      <tr><td>Drag and drop</td><td>Images open or add as a layer</td></tr>
       <tr><td>Ctrl+R</td><td>Free transform (Enter applies, Esc cancels, Shift snaps)</td></tr>
       <tr><td>Ctrl+K</td><td>Free distort: drag corners for perspective (Enter applies, Esc cancels)</td></tr>
       <tr><td>Ctrl+4 / 5</td><td>Bring layer forward / send backward</td></tr>
@@ -283,7 +280,6 @@
 <script src="js/liquify.js"></script>
 <script src="js/lasso.js"></script>
 <script src="js/wand.js"></script>
-<script src="js/pxz.js"></script>
 <script src="js/colors.js"></script>
 <script src="js/ui.js"></script>
 <script src="js/main.js"></script>

@@ -5,7 +5,7 @@ this just opens the browser. `--no-browser` skips opening it.
 
 /__file?path=C:/... returns a local image file, so images dragged in from
 apps like VS Code (which hand over a path rather than the file) can be
-opened. It only serves image and Pixlr files, only to requests that carry
+opened. It only serves image files, only to requests that carry
 the X-Pixel-Local header (other sites can't send it without a CORS
 preflight, which this server never approves), and only for this host.
 
@@ -29,7 +29,6 @@ HOSTS = {f"pixel.localhost:{PORT}", f"localhost:{PORT}", f"127.0.0.1:{PORT}"}
 LOCAL_TYPES = {
     ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif",
     ".webp": "image/webp", ".bmp": "image/bmp", ".avif": "image/avif", ".ico": "image/x-icon",
-    ".pxz": "application/octet-stream",
 }
 MAX_LOCAL = 200 * 1024 * 1024
 

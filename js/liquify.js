@@ -1,6 +1,6 @@
 "use strict";
 
-// Liquify (Q): push, grow, shrink, swirl or restore pixels, like Pixlr's.
+// Liquify (Q): push, grow, shrink, swirl or restore pixels.
 //
 // A session keeps the layer as it was when liquify started plus a
 // displacement for every pixel (where its color is fetched from). Each dab
