@@ -13,10 +13,12 @@ Features are compared against Pixlr Editor (not Express). Most important first.
 - [ ] Graphical Curves editor (the current Curves dialog uses sliders)
 
 ## Hosting
-- [ ] Deploy to Cloudflare Pages (static files, no build step). Projects stay in
-      browser storage, which is tied to each site address, so projects saved on
-      pixel.localhost won't appear there. A downloadable project file would fix that.
-      Dragging in from VS Code needs the local server, so it won't work there.
+- [x] Cloudflare deploy config: static files only (wrangler.jsonc; .assetsignore
+      keeps the server, tests and notes local). Deploy with `npx wrangler deploy`.
+      Projects stay in browser storage, which is tied to each site address, so
+      projects saved on pixel.localhost won't appear there. A downloadable project
+      file would fix that. Dragging in from VS Code and from sites that block
+      image downloads need the local server, so the hosted copy explains that.
 
 ## UI
 - [ ] Match Pixlr Editor's layout and workflow (panel placement, tool options bar,

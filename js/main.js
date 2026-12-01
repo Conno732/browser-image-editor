@@ -224,8 +224,11 @@
   }
 
   // Local files come through the local server (pages can't read disk paths).
+  // The hosted copy is static files only, so there's no server to ask.
+  const localServer = /^(pixel\.localhost|localhost|127\.0\.0\.1)$/.test(location.hostname);
   async function fetchRef(ref) {
     if (ref.path) {
+      if (!localServer) throw new Error("drag it from File Explorer instead (only the local copy can open file paths)");
       const res = await fetch("/__file?path=" + encodeURIComponent(ref.path), { headers: { "X-Pixel-Local": "1" } });
       if (!res.ok) throw new Error(res.status === 404 ? "file not found" : "the local server can't open it (" + res.status + ")");
       return new File([await res.blob()], ref.path.split(/[\\/]/).pop(), { type: res.headers.get("Content-Type") || "" });
@@ -237,6 +240,7 @@
       // most sites don't allow pages to download their images; the local
       // server can fetch them instead
       if (!/^https?:/i.test(ref.url)) throw err;
+      if (!localServer) throw new Error("that site doesn't allow downloading its images; save it first, then open the file");
       res = await fetch("/__fetch?url=" + encodeURIComponent(ref.url), { headers: { "X-Pixel-Local": "1" } });
     }
     if (!res.ok) throw new Error("download failed (" + res.status + ")");

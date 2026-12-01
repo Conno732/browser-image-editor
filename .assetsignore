@@ -1,0 +1,12 @@
+# Local-only files: not uploaded to Cloudflare
+.git/
+.gitignore
+.wrangler/
+.assetsignore
+wrangler.jsonc
+node_modules/
+serve.py
+start.cmd
+run-tests.mjs
+test-boot.html
+TODO.md
