@@ -83,8 +83,8 @@ const Transform = {
       const y0 = Math.max(-H, Math.floor(Math.min(layer.y, ...q.map(p => p.y))));
       const x1 = Math.min(2 * W, Math.ceil(Math.max(layer.x + layer.canvas.width, ...q.map(p => p.x))));
       const y1 = Math.min(2 * H, Math.ceil(Math.max(layer.y + layer.canvas.height, ...q.map(p => p.y))));
-      const c = Utils.createCanvas(Math.max(1, x1 - x0), Math.max(1, y1 - y0));
-      const ctx = c.getContext("2d", { willReadFrequently: true });
+      const c = Utils.layerCanvas(Math.max(1, x1 - x0), Math.max(1, y1 - y0));
+      const ctx = c.getContext("2d");
       ctx.drawImage(layer.canvas, layer.x - x0, layer.y - y0);
       if (t.mode === "distort") {
         const warp = Distort.render(t, 1); // full resolution

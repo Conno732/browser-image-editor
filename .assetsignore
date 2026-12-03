@@ -8,5 +8,6 @@ node_modules/
 serve.py
 start.cmd
 run-tests.mjs
+bench.mjs
 test-boot.html
 TODO.md

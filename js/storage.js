@@ -184,8 +184,8 @@ const Storage = {
       // layers are stored as PNG blobs (older saves and imports: data URLs)
       const stored = meta.data instanceof Blob;
       const img = stored ? await createImageBitmap(meta.data) : await Utils.loadImageFromDataURL(meta.data);
-      const canvas = Utils.createCanvas(img.naturalWidth || img.width, img.naturalHeight || img.height);
-      const ctx = canvas.getContext("2d", { willReadFrequently: true });
+      const canvas = Utils.layerCanvas(img.naturalWidth || img.width, img.naturalHeight || img.height);
+      const ctx = canvas.getContext("2d");
       ctx.drawImage(img, 0, 0);
       if (stored) { // unchanged layers won't need encoding again on the next save
         History.track(ctx);

@@ -89,12 +89,12 @@ const Editor = {
   createLayer(name, w, h) {
     w = w || this.doc.width;
     h = h || this.doc.height;
-    const canvas = Utils.createCanvas(w, h);
+    const canvas = Utils.layerCanvas(w, h);
     return {
       id: Utils.uid(),
       name,
       canvas,
-      ctx: canvas.getContext("2d", { willReadFrequently: true }),
+      ctx: canvas.getContext("2d"),
       x: 0, y: 0,
       visible: true,
       opacity: 1,
@@ -126,9 +126,9 @@ const Editor = {
       ...src,
       id: Utils.uid(),
       name: src.name + " copy",
-      canvas: Utils.cloneCanvas(src.canvas),
+      canvas: Utils.layerClone(src.canvas),
     };
-    copy.ctx = copy.canvas.getContext("2d", { willReadFrequently: true });
+    copy.ctx = copy.canvas.getContext("2d");
     this.doc.layers.splice(this.doc.active + 1, 0, copy);
     this.doc.active++;
     this.render();
@@ -453,7 +453,7 @@ const Editor = {
   // Swap a layer's bitmap for a new one at doc position (x, y).
   _setLayerCanvas(layer, c, x, y) {
     layer.canvas = c;
-    layer.ctx = c.getContext("2d", { willReadFrequently: true });
+    layer.ctx = c.getContext("2d"); // c should come from Utils.layerCanvas
     layer.x = Math.round(x);
     layer.y = Math.round(y);
   },
@@ -476,7 +476,7 @@ const Editor = {
     if (x0 === lx && y0 === ly && x1 - x0 === cw && y1 - y0 === ch) return null;
     const dx = lx - x0, dy = ly - y0;
     const regrow = (src) => {
-      const c = Utils.createCanvas(x1 - x0, y1 - y0);
+      const c = Utils.layerCanvas(x1 - x0, y1 - y0);
       c.getContext("2d").drawImage(src, dx, dy);
       return c;
     };
@@ -502,7 +502,7 @@ const Editor = {
     History.record("Image size");
     const sx = nw / this.doc.width, sy = nh / this.doc.height;
     for (const layer of this.doc.layers) {
-      const c = Utils.createCanvas(Math.max(1, Math.round(layer.canvas.width * sx)), Math.max(1, Math.round(layer.canvas.height * sy)));
+      const c = Utils.layerCanvas(Math.max(1, Math.round(layer.canvas.width * sx)), Math.max(1, Math.round(layer.canvas.height * sy)));
       const ctx = c.getContext("2d");
       ctx.imageSmoothingQuality = "high";
       ctx.drawImage(layer.canvas, 0, 0, c.width, c.height);
@@ -535,7 +535,7 @@ const Editor = {
     const swap = deg === 90 || deg === -90;
     for (const layer of this.doc.layers) {
       const cw = layer.canvas.width, ch = layer.canvas.height;
-      const c = Utils.createCanvas(swap ? ch : cw, swap ? cw : ch);
+      const c = Utils.layerCanvas(swap ? ch : cw, swap ? cw : ch);
       const ctx = c.getContext("2d");
       let x, y;
       if (deg === 90) {        // (px, py) -> (h - py, px)
@@ -562,7 +562,7 @@ const Editor = {
     const w = this.doc.width, h = this.doc.height;
     for (const layer of this.doc.layers) {
       const cw = layer.canvas.width, ch = layer.canvas.height;
-      const c = Utils.createCanvas(cw, ch);
+      const c = Utils.layerCanvas(cw, ch);
       const ctx = c.getContext("2d");
       if (axis === "h") { ctx.translate(cw, 0); ctx.scale(-1, 1); }
       else { ctx.translate(0, ch); ctx.scale(1, -1); }
@@ -676,7 +676,39 @@ const Editor = {
     ctx.lineWidth = 1;
     ctx.strokeRect(sx - 0.5, sy - 0.5, sw + 1, sh + 1);
 
+    // keep the frame without overlays, so the cursor can move without
+    // redrawing every layer (renderOverlays)
+    let base = this._base;
+    if (!base || base.width !== canvas.width || base.height !== canvas.height) {
+      base = this._base = Utils.createCanvas(canvas.width, canvas.height);
+    }
+    const bctx = base.getContext("2d");
+    bctx.globalCompositeOperation = "copy";
+    bctx.drawImage(canvas, 0, 0);
+    this._baseOk = true;
+
     this.drawOverlays();
+  },
+
+  // Redraw only the overlays (brush cursor, marquee) over the last frame, at
+  // most once per animation frame. Falls back to a full render if needed.
+  renderOverlays() {
+    if (this._overlayRaf) return;
+    this._overlayRaf = requestAnimationFrame(() => {
+      this._overlayRaf = 0;
+      const base = this._base, canvas = this.canvas;
+      if (!this.doc || !this._baseOk || !base || base.width !== canvas.width || base.height !== canvas.height) {
+        this.render();
+        return;
+      }
+      const ctx = this.ctx;
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.globalAlpha = 1;
+      ctx.globalCompositeOperation = "copy";
+      ctx.drawImage(base, 0, 0);
+      ctx.globalCompositeOperation = "source-over";
+      this.drawOverlays();
+    });
   },
 
   drawOverlays() {

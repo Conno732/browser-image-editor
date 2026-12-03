@@ -617,6 +617,35 @@ const UI = {
     opacity.addEventListener("change", () => { opacityGestureRecorded = false; });
   },
 
+  // A 44x34 picture of the layer, remade only when the layer has changed.
+  // Shrinks on the GPU through a mid-size canvas first: drawing a large
+  // layer straight into a tiny canvas makes Firefox copy the whole layer
+  // back from the GPU (tiny canvases are drawn in software there), which
+  // took ~0.5 s per stroke on a 6000x4000 image.
+  _thumbs: new WeakMap(), // layer canvas -> { rev, canvas }
+  _thumbFor(layer) {
+    const src = layer.canvas, rev = layer.ctx.__rev;
+    const hit = this._thumbs.get(src);
+    if (hit && rev !== undefined && hit.rev === rev) return hit.canvas;
+    const out = hit ? hit.canvas : Utils.createCanvas(44, 34);
+    const octx = out.getContext("2d");
+    octx.clearRect(0, 0, 44, 34);
+    const scale = Math.min(44 / src.width, 34 / src.height);
+    const tw = src.width * scale, th = src.height * scale;
+    if (src.width > 512 || src.height > 512) {
+      const k = 256 / Math.max(src.width, src.height);
+      const mid = this._thumbMid || (this._thumbMid = Utils.layerCanvas(256, 256));
+      const mctx = mid.getContext("2d");
+      mctx.clearRect(0, 0, 256, 256);
+      mctx.drawImage(src, 0, 0, src.width * k, src.height * k);
+      octx.drawImage(mid, 0, 0, src.width * k, src.height * k, (44 - tw) / 2, (34 - th) / 2, tw, th);
+    } else {
+      octx.drawImage(src, (44 - tw) / 2, (34 - th) / 2, tw, th);
+    }
+    this._thumbs.set(src, { rev, canvas: out });
+    return out;
+  },
+
   refreshLayers() {
     const list = document.getElementById("layers");
     list.innerHTML = "";
@@ -642,10 +671,7 @@ const UI = {
       const thumb = document.createElement("canvas");
       thumb.className = "layer-thumb";
       thumb.width = 44; thumb.height = 34;
-      const tctx = thumb.getContext("2d");
-      const scale = Math.min(44 / layer.canvas.width, 34 / layer.canvas.height);
-      const tw = layer.canvas.width * scale, th = layer.canvas.height * scale;
-      tctx.drawImage(layer.canvas, (44 - tw) / 2, (34 - th) / 2, tw, th);
+      thumb.getContext("2d").drawImage(UI._thumbFor(layer), 0, 0);
 
       const name = document.createElement("span");
       name.className = "layer-name";

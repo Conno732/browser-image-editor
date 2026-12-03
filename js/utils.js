@@ -47,6 +47,24 @@ const Utils = {
     }));
   },
 
+  // Context options for layer bitmaps and a stroke's scratch copies, which
+  // all draw into each other: keeping them the same kind avoids copying
+  // between GPU and system memory. {} = GPU-backed; { willReadFrequently:
+  // true } = software. The first getContext call fixes a canvas's kind.
+  LAYER_OPTS: {},
+
+  layerCanvas(w, h) {
+    const c = Utils.createCanvas(w, h);
+    c.getContext("2d", Utils.LAYER_OPTS);
+    return c;
+  },
+
+  layerClone(src) {
+    const c = Utils.layerCanvas(src.width, src.height);
+    c.getContext("2d").drawImage(src, 0, 0);
+    return c;
+  },
+
   cloneCanvas(src) {
     const c = Utils.createCanvas(src.width, src.height);
     c.getContext("2d").drawImage(src, 0, 0);

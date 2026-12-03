@@ -65,8 +65,8 @@ const History = {
 
   restore(snap) {
     const layers = snap.layers.map(meta => {
-      const canvas = Utils.cloneCanvas(meta.canvas); // the stored copy stays untouched
-      const ctx = canvas.getContext("2d", { willReadFrequently: true });
+      const canvas = Utils.layerClone(meta.canvas); // the stored copy stays untouched
+      const ctx = canvas.getContext("2d");
       this.track(ctx);
       // the restored layer matches the stored copy, so it can be shared again
       this._cache.set(meta.id, { canvas, rev: ctx.__rev, copy: meta.canvas });

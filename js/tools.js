@@ -91,6 +91,8 @@ const Tools = {
   },
   up(p, e) {
     const def = this.defs[this.current];
+    // a brush stroke may still have a composite waiting for the next frame
+    if (this.state.painting && this.state.buffer && this.state.dirty) this._compositeBrush();
     if (def && def.up) def.up(p, e);
   },
 
@@ -199,11 +201,14 @@ const Tools = {
     if (!this._startStroke(p, label || (erase ? "Eraser" : "Brush"))) return;
     const s = this.state;
     s.erase = erase;
+    const w = s.layer.canvas.width, h = s.layer.canvas.height;
     if (effect) {
-      s.effect = effect(s.snapshot);
-      s.temp = Utils.createCanvas(s.layer.canvas.width, s.layer.canvas.height);
+      // effects work on pixels in software; hand the result to a layer-kind
+      // canvas once, or every composite would upload all of it again
+      s.effect = Utils.layerClone(effect(s.snapshot));
+      s.temp = this._scratch("temp", w, h);
     }
-    s.buffer = Utils.createCanvas(s.layer.canvas.width, s.layer.canvas.height);
+    s.buffer = this._scratch("buffer", w, h);
     s.bctx = s.buffer.getContext("2d");
     s.last = s.points[0];
     s.carry = 0;
@@ -211,12 +216,27 @@ const Tools = {
     s.angle = 0;
     s.tip = this.opts.tip;
     s.color = erase || effect ? "#000000" : this._jitterColor(this.color, this.opts.jitter, s.rand);
-    if (!erase && !effect && this.opts.depth > 0) {
-      s.temp = Utils.createCanvas(s.layer.canvas.width, s.layer.canvas.height);
-    }
+    if (!erase && !effect && this.opts.depth > 0) s.temp = this._scratch("temp", w, h);
     this._room([s.last], this.opts.size);
     this._dab(s.last, this._pressure(e));
     this._compositeBrush();
+  },
+
+  // Grow the stroke's dirty box (layer space) to cover r = [x0, y0, x1, y1].
+  _markDirty(x0, y0, x1, y1) {
+    const s = this.state, d = s.dirty;
+    if (!d) s.dirty = [x0, y0, x1, y1];
+    else { d[0] = Math.min(d[0], x0); d[1] = Math.min(d[1], y0); d[2] = Math.max(d[2], x1); d[3] = Math.max(d[3], y1); }
+  },
+
+  // Composite at most once per frame; Tools.up flushes what's left.
+  _scheduleComposite() {
+    const s = this.state;
+    if (s.raf) return;
+    s.raf = requestAnimationFrame(() => {
+      s.raf = 0;
+      if (this.state === s && s.painting && s.buffer) this._compositeBrush();
+    });
   },
 
   // Shift a color's hue, saturation and lightness a little (once per stroke).
@@ -252,7 +272,7 @@ const Tools = {
     }
     s.carry = dist - (t - step);
     s.last = cur;
-    this._compositeBrush();
+    this._scheduleComposite();
   },
 
   _dab(pt, pressure) {
@@ -268,6 +288,8 @@ const Tools = {
       : mode === "direction" ? s.angle + (s.rand() - 0.5) * 0.25
       : mode === "fixed" ? (o.followStroke ? s.angle + fixed : fixed) : 0;
     const ctx = s.bctx;
+    const r = (angle ? size * 0.71 : size / 2) + 2; // a rotated tip reaches its corners
+    this._markDirty(pt.x - r, pt.y - r, pt.x + r, pt.y + r);
     ctx.globalAlpha = Math.max(0.01, o.flow / 100 * (usesFlow ? pressure : 1));
     if (angle) {
       ctx.save();
@@ -280,27 +302,49 @@ const Tools = {
     }
   },
 
+  // Redraw the part of the layer the stroke changed since the last composite:
+  // snapshot, then the stroke buffer over it. Only that box is touched, so a
+  // stroke costs the same on a large image as on a small one.
   _compositeBrush() {
     const s = this.state, layer = s.layer, ctx = layer.ctx;
+    if (s.raf) { cancelAnimationFrame(s.raf); s.raf = 0; }
+    if (!s.dirty) return;
+    const W = layer.canvas.width, H = layer.canvas.height;
+    const depth = !s.erase && !s.effect && this.opts.depth > 0;
+    // paint depth reads the buffer shifted by up to 1.5 * d, so reach that far
+    const pad = depth ? Math.ceil(Math.max(1, Math.min(8, this.opts.size * 0.06)) * 1.5) + 1 : 0;
+    const x = Math.max(0, Math.floor(s.dirty[0]) - pad), y = Math.max(0, Math.floor(s.dirty[1]) - pad);
+    const w = Math.min(W, Math.ceil(s.dirty[2]) + pad) - x, h = Math.min(H, Math.ceil(s.dirty[3]) + pad) - y;
+    s.dirty = null;
+    if (w <= 0 || h <= 0) { Editor.render(); return; }
+    const box = (c) => { c.save(); c.beginPath(); c.rect(x, y, w, h); c.clip(); };
+
     let src = s.buffer;
     if (s.effect) {
       // the processed layer, cut down to where the stroke has painted
       const t = s.temp.getContext("2d");
+      box(t);
       t.globalCompositeOperation = "copy";
-      t.drawImage(s.effect, 0, 0);
+      t.drawImage(s.effect, x, y, w, h, x, y, w, h);
       t.globalCompositeOperation = "destination-in";
-      t.drawImage(s.buffer, 0, 0);
+      t.drawImage(s.buffer, x, y, w, h, x, y, w, h);
+      t.restore();
       src = s.temp;
     }
-    ctx.save();
-    ctx.clearRect(0, 0, layer.canvas.width, layer.canvas.height);
-    ctx.drawImage(s.snapshot, 0, 0);
+    box(ctx);
+    ctx.clearRect(x, y, w, h);
+    ctx.drawImage(s.snapshot, x, y, w, h, x, y, w, h);
     this._clipSelection(ctx, layer);
     ctx.globalAlpha = s.effect ? 1 : this.opts.opacity / 100;
     if (s.erase) ctx.globalCompositeOperation = "destination-out";
     else if (!s.effect && this.opts.brushBlend !== "normal") ctx.globalCompositeOperation = this.opts.brushBlend;
-    ctx.drawImage(src, 0, 0);
-    if (!s.erase && !s.effect && this.opts.depth > 0) this._paintDepth(ctx);
+    ctx.drawImage(src, x, y, w, h, x, y, w, h);
+    if (depth) {
+      const t = s.temp.getContext("2d");
+      box(t);
+      this._paintDepth(ctx);
+      t.restore();
+    }
     ctx.restore();
     Editor.render();
   },
@@ -357,7 +401,10 @@ const Tools = {
       names.map(n => s[n]));
     if (!g) return false;
     names.forEach((n, i) => { s[n] = g.canvases[i]; });
-    if (s.buffer) s.bctx = s.buffer.getContext("2d");
+    if (s.buffer) {
+      s.bctx = s.buffer.getContext("2d");
+      s.dirty = [0, 0, s.buffer.width, s.buffer.height];
+    }
     const seen = new Set();
     const shift = (q) => { if (q && !seen.has(q)) { seen.add(q); q.x += g.dx; q.y += g.dy; } };
     (s.points || []).forEach(shift);
@@ -366,13 +413,34 @@ const Tools = {
     return true;
   },
 
+  // Full-layer scratch canvases are reused from stroke to stroke: making
+  // new ones for a large image costs ~100 ms per stroke in Firefox. Returns
+  // the pooled canvas for name, cleared, or holding a copy of src.
+  _pool: {},
+  _scratch(name, w, h, src) {
+    let c = this._pool[name];
+    if (!c || c.width !== w || c.height !== h) c = this._pool[name] = Utils.layerCanvas(w, h);
+    const ctx = c.getContext("2d");
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalAlpha = 1;
+    if (src) {
+      ctx.globalCompositeOperation = "copy";
+      ctx.drawImage(src, 0, 0);
+    } else {
+      ctx.clearRect(0, 0, w, h);
+    }
+    ctx.restore();
+    return c;
+  },
+
   _startStroke(p, label) {
     const layer = Editor.activeLayer();
     if (!layer || !layer.visible) return false;
     History.record(label);
     this.state = {
       layer,
-      snapshot: Utils.cloneCanvas(layer.canvas),
+      snapshot: this._scratch("snapshot", layer.canvas.width, layer.canvas.height, layer.canvas),
       points: [this._local(p, layer)],
       painting: true,
     };

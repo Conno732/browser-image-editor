@@ -51,7 +51,7 @@
     if (pointerDown && Editor.doc) {
       Tools.move(p, e);
     } else if (Tools.brushLike.includes(Tools.current)) {
-      Editor.render(); // keep brush cursor circle tracking
+      Editor.renderOverlays(); // keep brush cursor circle tracking
     } else if (Tools.defs[Tools.current].hover && !spaceHeld) {
       Tools.defs[Tools.current].hover(p);
     }
@@ -74,7 +74,7 @@
   canvas.addEventListener("pointerleave", () => {
     Editor.pointer.over = false;
     UI.updatePos();
-    Editor.render();
+    Editor.renderOverlays();
   });
 
   canvas.addEventListener("contextmenu", (e) => {
