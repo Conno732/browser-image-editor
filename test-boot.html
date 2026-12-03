@@ -119,6 +119,53 @@ window.onerror = function (msg, src, line, col) {
     const d = layerPx(Editor.activeLayer(), 150, 140, 1, 1).data;
     return d[3] > 0;
   });
+  check("a brush step keeps only the area it covered", () => {
+    const top = History.undoStack[History.undoStack.length - 1];
+    return top.patch === true && top.w < 200 && top.h < 200 && top.w * top.h < 1280 * 800 / 10;
+  });
+  check("brush stroke past the layer edge undoes and redoes", () => {
+    const layer = Editor.activeLayer(), w0 = layer.canvas.width;
+    const before = layerPx(layer, 1270, 400).data[3];
+    Tools.down({ x: 1200, y: 400 }, {});
+    Tools.move({ x: 1320, y: 400 }, {});
+    Tools.up({ x: 1320, y: 400 }, {});
+    const grew = Editor.activeLayer().canvas.width > w0;
+    const painted = layerPx(Editor.activeLayer(), 1270, 400).data[3] > 0;
+    History.undo();
+    const undone = layerPx(Editor.activeLayer(), 1270, 400).data[3] === before;
+    History.redo();
+    const redone = layerPx(Editor.activeLayer(), 1270, 400).data[3] > 0;
+    History.undo();
+    return grew && painted && undone && redone;
+  });
+  check("undo during a stroke ends it as its own step", () => {
+    const n = History.undoStack.length;
+    Tools.down({ x: 300, y: 500 }, {});
+    Tools.move({ x: 360, y: 500 }, {});
+    History.undo(); // ctrl+z with the pen still down
+    Tools.up({ x: 360, y: 500 }, {});
+    return History.undoStack.length === n && layerPx(Editor.activeLayer(), 330, 500).data[3] === 0;
+  });
+  check("brush steps and whole-document steps undo in order", () => {
+    const layer = () => Editor.activeLayer();
+    Tools.down({ x: 400, y: 600 }, {}); Tools.move({ x: 440, y: 600 }, {}); Tools.up({ x: 440, y: 600 }, {});
+    Editor.addLayer();
+    Editor.setActive(Editor.doc.layers.length - 2);
+    Tools.set("brush");
+    Tools.down({ x: 400, y: 650 }, {}); Tools.move({ x: 440, y: 650 }, {}); Tools.up({ x: 440, y: 650 }, {});
+    const n = Editor.doc.layers.length;
+    const ok1 = layerPx(layer(), 420, 600).data[3] > 0 && layerPx(layer(), 420, 650).data[3] > 0;
+    History.undo(); // second stroke
+    const ok2 = layerPx(layer(), 420, 650).data[3] === 0 && layerPx(layer(), 420, 600).data[3] > 0;
+    History.undo(); // new layer
+    const ok3 = Editor.doc.layers.length === n - 1;
+    History.undo(); // first stroke
+    const ok4 = layerPx(Editor.activeLayer(), 420, 600).data[3] === 0;
+    History.redo(); History.redo(); History.redo();
+    const ok5 = Editor.doc.layers.length === n && layerPx(Editor.doc.layers[n - 2], 420, 650).data[3] > 0;
+    History.undo(); History.undo(); History.undo();
+    return ok1 && ok2 && ok3 && ok4 && ok5;
+  });
   check("selection + delete", () => {
     Editor.selection = { x: 90, y: 90, w: 200, h: 200 };
     Editor.deleteSelectionContents();
@@ -1312,6 +1359,43 @@ window.onerror = function (msg, src, line, col) {
       for (let i = 0; i < 8; i++) await History.redo();
       if (onDisk < 3 || diskRows !== onDisk) throw new Error(`onDisk ${onDisk} rows ${diskRows}`);
       return sig() === states[8];
+    });
+    await acheck("brush steps go to disk, save with the project and come back", async () => {
+      const ink = () => { const d = Editor.flattenToCanvas().getContext("2d").getImageData(0, 0, 200, 120).data; let n = 0; for (let i = 0; i < d.length; i += 4) if (d[i] < 128) n++; return n; };
+      Editor.newDocument(200, 120, "#ffffff");
+      await Storage.save("Patch P"); Editor.projectName = "Patch P";
+      Tools.set("brush");
+      Tools.color = "#000000";
+      const states = [ink()];
+      const budget = History.memoryBudget;
+      History.memoryBudget = 40 * 40 * 4 * 2; // room for about two strokes
+      for (let i = 0; i < 6; i++) {
+        Tools.down({ x: 15 + i * 30, y: 20 }, {}); Tools.move({ x: 15 + i * 30, y: 90 }, {}); Tools.up({ x: 15 + i * 30, y: 90 }, {});
+        states.push(ink());
+      }
+      History.memoryBudget = budget;
+      if (History.diskSteps < 2) throw new Error("nothing went to disk: " + History.diskSteps);
+      if (!History.undoStack.every(s => s.patch)) throw new Error("not all patch steps");
+      for (let i = 5; i >= 0; i--) {
+        await History.undo();
+        if (ink() !== states[i]) throw new Error(`undo to ${i}: ${ink()} vs ${states[i]}`);
+      }
+      for (let i = 0; i < 6; i++) await History.redo();
+      if (ink() !== states[6]) throw new Error("redo");
+      await History.undo(); await History.undo();
+      await Storage.save("Patch P");
+      await History.persist();
+      Editor.newDocument(50, 50, "#ffffff"); // leave the project, then reopen it
+      await History._persisting;
+      History._blobKeys = new WeakMap();
+      await Storage.load("Patch P");
+      if (History.undoStack.length !== 4 || History.redoStack.length !== 2) throw new Error(`stacks ${History.undoStack.length}/${History.redoStack.length}`);
+      if (ink() !== states[4]) throw new Error("reopened");
+      for (let i = 3; i >= 0; i--) { await History.undo(); if (ink() !== states[i]) throw new Error("undo after reopen " + i); }
+      for (let i = 0; i < 6; i++) await History.redo();
+      const ok = ink() === states[6];
+      await Storage.remove("Patch P");
+      return ok;
     });
     await acheck("Ctrl+S keeps versions that can be restored", async () => {
       Autosave.enabled = true; Autosave.DELAY = 50;

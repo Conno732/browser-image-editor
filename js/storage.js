@@ -117,6 +117,7 @@ const Storage = {
       active: doc.active,
       updated: Date.now(),
       layers: doc.layers.map(l => ({
+        id: l.id, // brush undo steps find their layer by id
         name: l.name,
         x: l.x, y: l.y,
         visible: l.visible,
@@ -192,7 +193,7 @@ const Storage = {
         this._encoded.set(canvas, { rev: ctx.__rev, blob: Promise.resolve(meta.data) });
       }
       layers.push({
-        id: Utils.uid(),
+        id: meta.id || Utils.uid(), // older saves have no ids
         name: meta.name,
         canvas,
         ctx,

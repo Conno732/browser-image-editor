@@ -180,7 +180,8 @@ const INSTRUMENT = `(() => {
   for (const path of ["History.record", "History.snapshot", "History._copyOf", "History._spill",
     "Utils.cloneCanvas", "Utils.layerClone", "Utils.layerCanvas", "Tools._startStroke", "Tools._beginBrush",
     "Tools._compositeBrush", "Tools.up", "Tools.down", "UI.refreshLayers", "UI.refreshAll", "UI.refreshHistory",
-    "Autosave.schedule", "Autosave.run", "Editor.render"]) {
+    "Autosave.schedule", "Autosave.run", "Editor.render", "History._trim", "History._write",
+    "History.persist", "History.memoryUsed", "Utils.encodePNG", "Storage.save", "UI.renderHistory"]) {
     const [o, ...rest] = path.split(".");
     let obj = window[o] || eval(o);
     for (const k of rest.slice(0, -1)) obj = obj[k];
@@ -247,6 +248,8 @@ async function run(kind) {
     })()`);
     log("doc made");
     await b.evaluate(INSTRUMENT);
+    if (process.env.BENCH_NOAUTOSAVE) await b.evaluate("(Autosave.enabled = false, 1)");
+    if (process.env.BENCH_NOSPILL) await b.evaluate("(History.memoryBudget = Infinity, 1)");
     const box = await b.evaluate(`(() => { const r = document.getElementById("view").getBoundingClientRect();
       return { x: r.left, y: r.top, w: r.width, h: r.height }; })()`);
 
@@ -304,6 +307,25 @@ async function run(kind) {
       return { ...r, downMs: down, upMs: up };
     };
     const results = [];
+    if (args.includes("history")) {
+      // a long session: batches of quick strokes, with pauses that let
+      // autosave run in between. Does each batch get slower than the last?
+      await b.evaluate("(Editor.fitView(), Editor.render(), 1)");
+      for (let batch = 1; batch <= 8; batch++) {
+        await b.evaluate("(Object.keys(__bench.prof).forEach(k => delete __bench.prof[k]), 1)");
+        const r = await strokes(10, 8);
+        const steps = await b.evaluate("History.undoStack.length + ' steps, ' + History.diskSteps + ' on disk, ' + Math.round(History.memoryUsed() / 1048576) + ' MB'");
+        results.push({ case: `batch ${batch}`, ...r });
+        console.log(`batch ${batch}: ${steps}`);
+        if (process.env.BENCH_PROFILE) {
+          for (const [k, v] of (await b.evaluate("__bench.profile()")).slice(0, 8)) {
+            console.log("  " + k.padEnd(24) + String(v.n).padStart(5) + v.ms.toFixed(1).padStart(9) + v.max.toFixed(1).padStart(9));
+          }
+        }
+        await sleep(2500); // autosave waits 1.5 s after the last edit
+      }
+      return { gpuInfo, results };
+    }
     for (const [zoom, label] of [[null, "fit"], [1, "100%"]]) {
       await b.evaluate(zoom ? `(Editor.view.zoom = ${zoom}, Editor.render(), 1)` : "(Editor.fitView(), Editor.render(), 1)");
       await sleep(300);
@@ -362,6 +384,60 @@ const MICRO = `(async () => {
   }
   return out;
 })()`;
+
+// Does keeping many big GPU canvases around (undo copies) slow drawing down?
+const MICRO2 = `(async () => {
+  const out = {}, W = 6000, H = 4000;
+  const mk = (opts) => { const c = document.createElement("canvas"); c.width = W; c.height = H; c.getContext("2d", opts); return c; };
+  const L = mk({}), lc = L.getContext("2d"); lc.fillStyle = "#468"; lc.fillRect(0, 0, W, H);
+  const D = document.createElement("canvas"); D.width = 1600; D.height = 900;
+  document.body.appendChild(D); D.style.cssText = "position:fixed;left:0;top:0;opacity:0.01";
+  const dc = D.getContext("2d"), z = Math.min(1600 / W, 900 / H);
+  const frame = (i) => { lc.fillStyle = i & 1 ? "#a33" : "#3a3"; lc.fillRect((i * 37) % 5900, (i * 53) % 3900, 60, 60);
+    dc.drawImage(L, 0, 0, W * z, H * z); dc.getImageData(0, 0, 1, 1); };
+  const time = (name, fn) => { fn(0); const t = performance.now(); for (let i = 1; i <= 10; i++) fn(i); out[name] = +((performance.now() - t) / 10).toFixed(1); };
+  // read the layer back the way autosave does, then draw again
+  time("before any read-back, frame", frame);
+  for (let n = 1; n <= 4; n++) {
+    let t = performance.now();
+    const bmp = await createImageBitmap(L); bmp.close();
+    out["read-back " + n + " (createImageBitmap) took"] = +(performance.now() - t).toFixed(1);
+    time("after read-back " + n + ", frame", frame);
+  }
+  // and the safe way: copy on the GPU first, read the copy
+  const L2 = mk({}), l2 = L2.getContext("2d"); l2.drawImage(L, 0, 0);
+  const frame2 = (i) => { l2.fillStyle = i & 1 ? "#a33" : "#3a3"; l2.fillRect((i * 37) % 5900, (i * 53) % 3900, 60, 60);
+    dc.drawImage(L2, 0, 0, W * z, H * z); dc.getImageData(0, 0, 1, 1); };
+  for (let n = 1; n <= 4; n++) {
+    const t = performance.now();
+    const c = mk({}); c.getContext("2d").drawImage(L2, 0, 0);
+    const bmp = await createImageBitmap(c); bmp.close();
+    out["copy-then-read " + n + " took"] = +(performance.now() - t).toFixed(1);
+    time("after copy-then-read " + n + ", frame", frame2);
+  }
+  const keep = [];
+  for (const [kind, opts] of [] /* held-copies test: no effect, skipped */) {
+    keep.length = 0;
+    time(kind + " copies: 0 held, frame", frame);
+    for (let n = 1; n <= 12; n++) {
+      const t = performance.now();
+      const c = mk(opts); c.getContext("2d").drawImage(L, 0, 0); c.getContext("2d").getImageData(0, 0, 1, 1);
+      keep.push(c);
+      const copyMs = performance.now() - t;
+      if (n % 3 === 0) { time(kind + " copies: " + n + " held, frame", frame); out[kind + " copies: " + n + " held, copy"] = +copyMs.toFixed(1); }
+    }
+  }
+  D.remove();
+  return out;
+})()`;
+
+if (args.includes("micro2")) {
+  const b = await (BROWSER === "edge" ? launchEdge() : launchFirefox());
+  try {
+    for (const [k, v] of Object.entries(await b.evaluate(MICRO2))) console.log(k.padEnd(40) + String(v).padStart(8) + " ms");
+  } finally { await b.close(); clearInterval(keepAlive); }
+  process.exit(0);
+}
 
 if (args.includes("micro")) {
   const b = await (BROWSER === "edge" ? launchEdge() : launchFirefox());

@@ -73,6 +73,7 @@ const Tools = {
     if (name === "transform" && !Transform.active) { Transform.begin(); return; }
     if (this.current === "transform" && name !== "transform") Transform.finish(true);
     if (this.current === "crop" && name !== "crop") this.cropRect = null;
+    this.finishStroke();
     this.current = name;
     this.state = {};
     UI.renderToolOptions();
@@ -91,8 +92,7 @@ const Tools = {
   },
   up(p, e) {
     const def = this.defs[this.current];
-    // a brush stroke may still have a composite waiting for the next frame
-    if (this.state.painting && this.state.buffer && this.state.dirty) this._compositeBrush();
+    this.finishStroke();
     if (def && def.up) def.up(p, e);
   },
 
@@ -198,7 +198,7 @@ const Tools = {
   // effect(src) -> processed copy of the layer: the stroke then reveals that
   // copy instead of painting color (blur, sharpen, dodge/burn, sponge).
   _beginBrush(p, e, erase, effect, label) {
-    if (!this._startStroke(p, label || (erase ? "Eraser" : "Brush"))) return;
+    if (!this._startStroke(p, label || (erase ? "Eraser" : "Brush"), true)) return;
     const s = this.state;
     s.erase = erase;
     const w = s.layer.canvas.width, h = s.layer.canvas.height;
@@ -222,11 +222,33 @@ const Tools = {
     this._compositeBrush();
   },
 
-  // Grow the stroke's dirty box (layer space) to cover r = [x0, y0, x1, y1].
+  // Grow the stroke's dirty box (layer space) to cover r = [x0, y0, x1, y1],
+  // and its total box, which becomes the undo step's area.
   _markDirty(x0, y0, x1, y1) {
-    const s = this.state, d = s.dirty;
-    if (!d) s.dirty = [x0, y0, x1, y1];
-    else { d[0] = Math.min(d[0], x0); d[1] = Math.min(d[1], y0); d[2] = Math.max(d[2], x1); d[3] = Math.max(d[3], y1); }
+    const s = this.state;
+    const grow = (d) => { d[0] = Math.min(d[0], x0); d[1] = Math.min(d[1], y0); d[2] = Math.max(d[2], x1); d[3] = Math.max(d[3], y1); };
+    if (!s.dirty) s.dirty = [x0, y0, x1, y1]; else grow(s.dirty);
+    if (!s.bounds) s.bounds = [x0, y0, x1, y1]; else grow(s.bounds);
+  },
+
+  // How far paint depth reaches past the stroke itself.
+  _depthPad() {
+    const s = this.state;
+    if (s.erase || s.effect || this.opts.depth <= 0) return 0;
+    return Math.ceil(Math.max(1, Math.min(8, this.opts.size * 0.06)) * 1.5) + 1;
+  },
+
+  // End a brush stroke: draw what's still waiting, then add its undo step.
+  // Runs on pointer up, and when a tool switch or undo cuts a stroke short.
+  finishStroke() {
+    const s = this.state;
+    if (!s.painting || !s.buffer) return;
+    if (s.dirty) this._compositeBrush();
+    if (s.patchLabel && !s.patched) {
+      s.patched = true;
+      const b = s.bounds, pad = this._depthPad() + 1;
+      if (b) History.pushPatch(s.patchLabel, s.layer, { x: b[0] - pad, y: b[1] - pad, w: b[2] - b[0] + pad * 2, h: b[3] - b[1] + pad * 2 }, s.snapshot);
+    }
   },
 
   // Composite at most once per frame; Tools.up flushes what's left.
@@ -312,7 +334,7 @@ const Tools = {
     const W = layer.canvas.width, H = layer.canvas.height;
     const depth = !s.erase && !s.effect && this.opts.depth > 0;
     // paint depth reads the buffer shifted by up to 1.5 * d, so reach that far
-    const pad = depth ? Math.ceil(Math.max(1, Math.min(8, this.opts.size * 0.06)) * 1.5) + 1 : 0;
+    const pad = this._depthPad();
     const x = Math.max(0, Math.floor(s.dirty[0]) - pad), y = Math.max(0, Math.floor(s.dirty[1]) - pad);
     const w = Math.min(W, Math.ceil(s.dirty[2]) + pad) - x, h = Math.min(H, Math.ceil(s.dirty[3]) + pad) - y;
     s.dirty = null;
@@ -405,6 +427,7 @@ const Tools = {
       s.bctx = s.buffer.getContext("2d");
       s.dirty = [0, 0, s.buffer.width, s.buffer.height];
     }
+    if (s.bounds) { s.bounds[0] += g.dx; s.bounds[2] += g.dx; s.bounds[1] += g.dy; s.bounds[3] += g.dy; }
     const seen = new Set();
     const shift = (q) => { if (q && !seen.has(q)) { seen.add(q); q.x += g.dx; q.y += g.dy; } };
     (s.points || []).forEach(shift);
@@ -434,15 +457,18 @@ const Tools = {
     return c;
   },
 
-  _startStroke(p, label) {
+  // patch: the stroke's undo step is only the area it covers, added when
+  // it ends (finishStroke); otherwise the whole document is recorded now.
+  _startStroke(p, label, patch) {
     const layer = Editor.activeLayer();
     if (!layer || !layer.visible) return false;
-    History.record(label);
+    if (patch) History.prepare(); else History.record(label);
     this.state = {
       layer,
       snapshot: this._scratch("snapshot", layer.canvas.width, layer.canvas.height, layer.canvas),
       points: [this._local(p, layer)],
       painting: true,
+      patchLabel: patch ? label : null,
     };
     return true;
   },
