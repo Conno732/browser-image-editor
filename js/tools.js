@@ -234,16 +234,18 @@ const Tools = {
   // How far paint depth reaches past the stroke itself.
   _depthPad() {
     const s = this.state;
-    if (s.erase || s.effect || this.opts.depth <= 0) return 0;
+    if (!s.buffer || s.erase || s.effect || this.opts.depth <= 0) return 0;
     return Math.ceil(Math.max(1, Math.min(8, this.opts.size * 0.06)) * 1.5) + 1;
   },
 
-  // End a brush stroke: draw what's still waiting, then add its undo step.
+  // End a stroke: draw what's still waiting, then add its undo step.
   // Runs on pointer up, and when a tool switch or undo cuts a stroke short.
+  // Tools that paint straight onto the layer (clone, smudge) mark what they
+  // touch with _markDirty too, so their step covers just that.
   finishStroke() {
     const s = this.state;
-    if (!s.painting || !s.buffer) return;
-    if (s.dirty) this._compositeBrush();
+    if (!s.painting) return;
+    if (s.buffer && s.dirty) this._compositeBrush();
     if (s.patchLabel && !s.patched) {
       s.patched = true;
       const b = s.bounds, pad = this._depthPad() + 1;
@@ -699,18 +701,12 @@ const Tools = {
           UI.setHint("Set a clone source first: Alt+click.");
           return;
         }
-        const layer = Editor.activeLayer();
-        if (!layer) return;
-        History.record("Clone");
-        const start = Tools._local(p, layer);
-        const src = Tools._local(Tools.cloneSource, layer);
-        Tools.state = {
-          layer,
-          snapshot: Utils.cloneCanvas(layer.canvas),
-          delta: { x: src.x - start.x, y: src.y - start.y },
-          last: start,
-          painting: true,
-        };
+        if (!Tools._startStroke(p, "Clone", true)) return;
+        const s = Tools.state;
+        const start = s.points[0];
+        const src = Tools._local(Tools.cloneSource, s.layer);
+        s.delta = { x: src.x - start.x, y: src.y - start.y };
+        s.last = start;
         Tools._room([start], Tools.opts.size);
         Tools.defs.clone._stamp(Tools.state.last);
       },
@@ -733,13 +729,16 @@ const Tools = {
       _stamp(pt) {
         const s = Tools.state;
         const ctx = s.layer.ctx;
+        const r = Tools.opts.size / 2 + 2;
+        Tools._markDirty(pt.x - r, pt.y - r, pt.x + r, pt.y + r);
         ctx.save();
         Tools._clipSelection(ctx, s.layer);
         ctx.globalAlpha = Tools.opts.opacity / 100;
         ctx.beginPath();
         ctx.arc(pt.x, pt.y, Tools.opts.size / 2, 0, Math.PI * 2);
         ctx.clip();
-        ctx.drawImage(s.snapshot, s.delta.x, s.delta.y);
+        // the point under the brush shows the snapshot at point + delta
+        ctx.drawImage(s.snapshot, -s.delta.x, -s.delta.y);
         ctx.restore();
       },
       up() {
@@ -754,11 +753,10 @@ const Tools = {
     smudge: {
       hint: "Drag to smear pixels. Strength is how far color carries. Finger painting starts with the brush color.",
       down(p, e) {
-        const layer = Editor.activeLayer();
-        if (!layer || !layer.visible) return;
-        History.record("Smudge");
-        const local = Tools._local(p, layer);
-        Tools.state = { layer, last: local, painting: true, carry: 0 };
+        if (!Tools._startStroke(p, "Smudge", true)) return;
+        const s = Tools.state;
+        const local = s.last = s.points[0];
+        s.carry = 0;
         Tools._room([local], Tools.opts.size);
         Tools.defs.smudge._capture(Tools.state.last, Tools.opts.fingerPaint);
       },
@@ -801,6 +799,7 @@ const Tools = {
         let t = step - s.carry;
         while (t <= dist) {
           const q = { x: s.last.x + dx * t / dist, y: s.last.y + dy * t / dist };
+          Tools._markDirty(q.x - size / 2 - 2, q.y - size / 2 - 2, q.x + size / 2 + 2, q.y + size / 2 + 2);
           // deposit the carried color, then pick up what is now under the brush:
           // the stamp becomes a mix of carried and underlying color
           ctx.save();

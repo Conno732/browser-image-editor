@@ -231,6 +231,31 @@ window.onerror = function (msg, src, line, col) {
     if (!(d[0] < 250)) throw new Error("smudge val=" + d[0] + " a=" + d[3]);
     return true;
   });
+  check("smudge and clone keep small undo steps that swap back exactly", () => {
+    // own document, so the layer sits at 0,0 and nothing earlier leaks in
+    Editor.newDocument(300, 200, "#ffffff");
+    const l = Editor.activeLayer();
+    l.ctx.fillStyle = "#000"; l.ctx.fillRect(0, 0, 100, 200);
+    const px = () => [...layerPx(l, 60, 120, 120, 60).data].join();
+    const s0 = px();
+    Tools.set("smudge"); Tools.opts.size = 30; Tools.opts.strength = 80;
+    Tools.down({ x: 80, y: 150 }, {}); Tools.move({ x: 130, y: 150 }, {}); Tools.up({ x: 130, y: 150 }, {});
+    const s1 = px();
+    Tools.set("clone");
+    Tools.down({ x: 40, y: 60 }, { altKey: true }); // source: the black side
+    Tools.down({ x: 150, y: 140 }, {}); Tools.move({ x: 170, y: 140 }, {}); Tools.up({ x: 170, y: 140 }, {});
+    const s2 = px();
+    const steps = History.undoStack.slice(-2);
+    // the clone copies from the source point: black lands on the white side
+    if (layerPx(l, 160, 140).data[0] !== 0) throw new Error("clone didn't copy from its source: " + layerPx(l, 160, 140).data.join());
+    if (s1 === s0 || s2 === s1) throw new Error(`a stroke changed nothing: smudge ${s1 !== s0}, clone ${s2 !== s1}, steps ${History.undoStack.map(s => s.label).join("/")}, src ${JSON.stringify(Tools.cloneSource)}, opacity ${Tools.opts.opacity}, size ${Tools.opts.size}, px160 ${layerPx(l, 160, 140).data.join()}, px40 ${layerPx(l, 40, 60).data.join()}, sel ${JSON.stringify(Editor.selection)}`);
+    if (!steps.every(s => s.patch && s.w < 120 && s.h < 120)) throw new Error("steps " + JSON.stringify(steps.map(s => [s.label, s.patch, s.w, s.h])));
+    History.undo(); if (px() !== s1) throw new Error("clone undo");
+    History.undo(); if (px() !== s0) throw new Error("smudge undo");
+    History.redo(); if (px() !== s1) throw new Error("smudge redo");
+    History.redo(); if (px() !== s2) throw new Error("clone redo");
+    return true;
+  });
   check("dodge lightens", () => {
     Editor.newDocument(300, 200, "#808080");
     const l = Editor.activeLayer();

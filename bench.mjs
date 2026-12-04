@@ -8,7 +8,7 @@
 //   node bench.mjs edge 8000 6000 cpu     browser, size, layer kind (gpu | cpu | both)
 //   add "bg" to paint on the picture's own layer instead of a new one
 // Keep the window visible while it runs: a hidden window stops drawing.
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -28,6 +28,21 @@ const ON_BG = args.includes("bg"); // paint straight onto the picture's layer
 const MOVES = 240;       // pointer events per gesture
 const INTERVAL = 4;      // ms between events (a 250 Hz mouse or pen)
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+// Ask the browser to quit over its debugging port: Edge hands off to
+// processes that aren't children of the one we started, so killing that
+// one (or its process tree) leaves the rest running.
+const closeEdge = async (port, proc) => {
+  try {
+    const { webSocketDebuggerUrl } = await (await fetch(`http://127.0.0.1:${port}/json/version`)).json();
+    const ws = new WebSocket(webSocketDebuggerUrl);
+    await new Promise((res, rej) => { ws.onopen = res; ws.onerror = rej; });
+    ws.send(JSON.stringify({ id: 1, method: "Browser.close" }));
+    await new Promise(r => setTimeout(r, 500));
+    try { ws.close(); } catch {}
+  } catch {}
+  try { spawnSync("taskkill", ["/PID", String(proc.pid), "/T", "/F"], { stdio: "ignore" }); } catch {}
+  proc.kill();
+};
 const keepAlive = setInterval(() => {}, 1000); // a WebSocket alone does not keep Node running
 const log = process.env.BENCH_DEBUG ? (...a) => console.error("[bench]", ...a) : () => {};
 
@@ -91,7 +106,7 @@ async function launchEdge() {
     }),
     async close() {
       c.ws.close();
-      proc.kill();
+      await closeEdge(port, proc);
       await sleep(500);
       try { rmSync(profile, { recursive: true, force: true }); } catch {}
     },
@@ -142,8 +157,10 @@ async function launchFirefox() {
       ] });
     },
     async close() {
-      try { await c.send("session.end", {}); } catch {}
+      // browser.close ends the session and quits Firefox
+      await Promise.race([c.send("browser.close", {}), sleep(2000)]);
       c.ws.close();
+      try { spawnSync("taskkill", ["/PID", String(proc.pid), "/T", "/F"], { stdio: "ignore" }); } catch {}
       proc.kill();
       await sleep(1000);
       try { rmSync(profile, { recursive: true, force: true }); } catch {}
